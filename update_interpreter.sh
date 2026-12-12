@@ -4,7 +4,7 @@
 # Trimmed from MLXChat's update script: Interpreter needs ONLY the mlx-agent binary and its
 # resource bundles (no replay, no MCP packages, no embedded Python).
 #
-# Steps: (1) re-resolve mlx-agent's packages and archive it with xcodebuild, Release (Metal
+# Steps: (1) check mlx-agent's packages for newer versions and archive it with xcodebuild, Release (Metal
 # shaders need the xcode build; there is no longer a Package.swift to `swift build` at all, and
 # the archive and its intermediates land in the repo's `build/` derived-data dir; --debug makes
 # a plain Debug build instead), (2) copy mlx-agent + mlx-swift_Cmlx.bundle (+ optional crypto/transformers
@@ -23,9 +23,12 @@ GREEN=$(printf '\033[92m'); RED=$(printf '\033[91m'); YELLOW=$(printf '\033[93m'
 # default meant one forgotten flag shipped an -Onone build. --debug (or --config=Debug) is for
 # iterating on the agent itself.
 CONFIG="Release"
-# Re-resolve mlx-agent's SPM dependencies to the newest allowed versions before building it
-# (see step 1). --skip-agent-package-update builds against its committed Package.resolved.
-DO_AGENT_PACKAGE_UPDATE="yes"
+# mlx-agent's SPM dependencies (see step 1): "check" builds against the committed Package.resolved
+# and says loudly when newer versions are out; "update" (--update-agent-packages) re-resolves to
+# the newest allowed versions and builds with them, leaving the change to review and commit;
+# "pinned" (--skip-agent-package-check) builds against the committed pins without looking.
+AGENT_PACKAGES="check"
+AGENT_PACKAGES_NOTE=""
 ARCH="auto"
 SIGNING_IDENTITY="-"
 DO_BUILD="yes"
@@ -48,7 +51,9 @@ while [ $# -gt 0 ]; do
         # Back-compat: Release is the default now, so this asks for the default.
         --release) CONFIG="Release" ;;
         --debug) CONFIG="Debug" ;;
-        --skip-agent-package-update) DO_AGENT_PACKAGE_UPDATE="no" ;;
+        --update-agent-packages) AGENT_PACKAGES="update" ;;
+        # --skip-agent-package-update is the old name, kept so existing callers still work.
+        --skip-agent-package-check|--skip-agent-package-update) AGENT_PACKAGES="pinned" ;;
         --arch=*) ARCH="${1#*=}" ;;
         --agent-repo=*) AGENT_REPO="${1#*=}" ;;
         --skip-build) DO_BUILD="no" ;;
@@ -60,12 +65,18 @@ while [ $# -gt 0 ]; do
         --with-llama) DO_LLAMA="yes" ;;
         --llama-version=*) LLAMA_VERSION="${1#*=}"; LLAMA_VERSION_EXPLICIT="yes" ;;
         --help)
-            echo "Usage: $0 [--debug] [--arch=arm64|x86_64] [--agent-repo=PATH] [--skip-build] [--skip-agent-package-update] [--identity=CERT] [--no-codesign] [--skip-llama] [--llama-version=bNNNN|latest|nightly]"
+            echo "Usage: $0 [--debug] [--arch=arm64|x86_64] [--agent-repo=PATH] [--skip-build] [--update-agent-packages] [--skip-agent-package-check] [--identity=CERT] [--no-codesign] [--skip-llama] [--llama-version=bNNNN|latest|nightly]"
             echo "  --debug          build mlx-agent Debug (-Onone) instead of Release, the default; for"
             echo "                   iterating on the agent, never for shipping"
-            echo "  --skip-agent-package-update"
-            echo "                   build mlx-agent against its committed Package.resolved instead of"
-            echo "                   re-resolving its SPM dependencies to the newest allowed versions"
+            echo "  --update-agent-packages"
+            echo "                   re-resolve mlx-agent's SPM dependencies to the newest versions its"
+            echo "                   project.yml allows and build with them; the new Package.resolved is"
+            echo "                   left in the mlx-agent repo to test, review and commit. Without it"
+            echo "                   mlx-agent is built against its committed Package.resolved, and a"
+            echo "                   check says (in its output and at the end) when newer versions are out"
+            echo "  --skip-agent-package-check"
+            echo "                   build against the committed Package.resolved without checking for"
+            echo "                   newer versions (offline); --skip-agent-package-update is the old name"
             echo "  --skip-llama     leave Contents/Support/Llama.cpp untouched (llama.cpp is provisioned by default)"
             echo "  --llama-version  which llama.cpp build to deploy. Takes:"
             echo "                   latest   upstream's newest official release, resolved to the"
@@ -270,27 +281,82 @@ fi
 # ── 1. Build mlx-agent ────────────────────────────────────────────────────
 if [ "$DO_BUILD" = "yes" ]; then
     /usr/bin/xcrun --find metal >/dev/null 2>&1 || fail "Metal toolchain missing. Install once: xcodebuild -downloadComponent MetalToolchain"
-    # Re-resolve to the newest versions mlx-agent's project.yml allows, so a deploy never quietly
-    # carries a months-old MLX because Package.resolved froze it. The work is mlx-agent's own
-    # tools/resolve_latest_packages.sh (shared with Cadabra's update script): it clears the stale
-    # build/SourcePackages checkouts that otherwise make the resolve go DOWNWARD, restores the
-    # pins on failure or Ctrl-C, and lists any direct dependency a version range still holds
-    # back. A pin change lands as a git diff in the mlx-agent repo, to review and commit there.
+    # A deploy is built from mlx-agent's committed Package.resolved, so what ships is what was
+    # tested, and by default the newest allowed versions are resolved alongside and compared: when
+    # they differ, the check's banner and the end of this run say so, so an update is never silent
+    # and gets tested before a release. --update-agent-packages re-resolves and builds with them.
+    # The work is mlx-agent's own tools/resolve_latest_packages.sh (shared with Cadabra's update
+    # script): it clears the stale build/SourcePackages checkouts that otherwise make the resolve
+    # go DOWNWARD, restores the pins on failure or Ctrl-C, and lists any direct dependency a
+    # version range still holds back. A pin change lands as a git diff in the mlx-agent repo.
     _resolved="$AGENT_REPO/mlx-agent.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
-    if [ "$DO_AGENT_PACKAGE_UPDATE" = "yes" ]; then
-        _resolve_tool="$AGENT_REPO/tools/resolve_latest_packages.sh"
-        [ -x "$_resolve_tool" ] || fail "No $_resolve_tool - update the mlx-agent checkout, or re-run with --skip-agent-package-update to build against the committed pins."
+    _resolve_tool="$AGENT_REPO/tools/resolve_latest_packages.sh"
+    if [ "$AGENT_PACKAGES" = "update" ]; then
+        [ -x "$_resolve_tool" ] || fail "No $_resolve_tool - update the mlx-agent checkout, or re-run without --update-agent-packages to build against the committed pins."
         "$_resolve_tool"
         _resolve_status=$?
         # 128+N: interrupted; the tool has already restored the pins.
         [ "$_resolve_status" -gt 128 ] && exit "$_resolve_status"
-        [ "$_resolve_status" -eq 0 ] || fail "Re-resolving mlx-agent's packages failed (its message above says what became of Package.resolved). Re-run with --skip-agent-package-update to build against the committed pins."
+        [ "$_resolve_status" -eq 0 ] || fail "Re-resolving mlx-agent's packages failed (its message above says what became of Package.resolved). Re-run without --update-agent-packages to build against the committed pins."
     else
         # Without a Package.resolved the build below resolves from scratch - i.e. performs exactly
-        # the upgrade this flag exists to prevent. Refuse rather than print the opposite of what
-        # is about to happen.
-        [ -f "$_resolved" ] || fail "--skip-agent-package-update was given, but there is no $_resolved - the build would resolve from scratch and upgrade anyway. Restore it (git -C '$AGENT_REPO' checkout -- mlx-agent.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved) or drop the flag."
-        echo "  --skip-agent-package-update: building against the committed Package.resolved"
+        # the upgrade the committed pins exist to prevent. Refuse rather than print the opposite of
+        # what is about to happen.
+        [ -f "$_resolved" ] || fail "There is no $_resolved, so the build would resolve its packages from scratch instead of building the committed versions. Restore it (git -C '$AGENT_REPO' checkout -- mlx-agent.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved), or pass --update-agent-packages to resolve the newest versions on purpose."
+        if [ "$AGENT_PACKAGES" = "check" ]; then
+            # The NEWER lines go into AGENT_PACKAGES_NOTE, repeated at the very end of the run,
+            # where the build output cannot scroll them away. A check that cannot finish (offline,
+            # say) warns but does not stop the build: the committed pins are built either way.
+            if [ ! -x "$_resolve_tool" ]; then
+                AGENT_PACKAGES_NOTE="could not check for newer SPM versions: no $_resolve_tool"
+                echo "  ${YELLOW}$AGENT_PACKAGES_NOTE${RESET}"
+            else
+                _check_out="$(/usr/bin/mktemp "${TMPDIR:-/tmp}/update-interp-pins.XXXXXX")"
+                if [ -z "$_check_out" ] || [ ! -f "$_check_out" ]; then
+                    AGENT_PACKAGES_NOTE="could not check for newer SPM versions: mktemp failed"
+                    echo "  ${YELLOW}$AGENT_PACKAGES_NOTE${RESET}"
+                else
+                    "$_resolve_tool" --check | /usr/bin/tee "$_check_out"
+                    _check_status=${PIPESTATUS[0]}
+                    _newer="$(/usr/bin/sed -n 's/^.*NEWER: /    /p' "$_check_out")"
+                    /bin/rm -f "$_check_out"
+                    # 128+N: interrupted; the tool has already restored the pins.
+                    [ "$_check_status" -gt 128 ] && exit "$_check_status"
+                    case "$_check_status" in
+                        0) ;;
+                        3)
+                            AGENT_PACKAGES_NOTE="NEWER SPM VERSIONS ARE OUT; this build uses the committed ones:
+$_newer
+  Test them before releasing: update_interpreter.sh --update-agent-packages (or mlx-agent's tools/resolve_latest_packages.sh), then commit Package.resolved in mlx-agent."
+                            ;;
+                        *)
+                            # A failed check normally put the pins back; one that could not (its
+                            # message above says how to recover) must not let the build resolve
+                            # from scratch instead.
+                            [ -f "$_resolved" ] \
+                                || fail "The package check could not put $_resolved back (see its message above); stopping rather than building whatever a fresh resolve picks."
+                            AGENT_PACKAGES_NOTE="could not check for newer SPM versions (exit $_check_status; see above); built with the committed ones"
+                            ;;
+                    esac
+                fi
+            fi
+        fi
+        echo "  Building against the committed Package.resolved"
+    fi
+    # Say loudly when the pins about to be built are not the committed ones: expected right after
+    # --update-agent-packages, a mistake in a release build.
+    if [ -e "$AGENT_REPO/.git" ]; then
+        _pins_changed="$(/usr/bin/git -C "$AGENT_REPO" status --porcelain -- mlx-agent.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved 2>/dev/null)"
+        if [ -n "$_pins_changed" ]; then
+            _pins_line="Package.resolved in $AGENT_REPO has UNCOMMITTED changes; this build uses them. Commit them once tested."
+            echo "  ${YELLOW}$_pins_line${RESET}"
+            if [ -n "$AGENT_PACKAGES_NOTE" ]; then
+                AGENT_PACKAGES_NOTE="$AGENT_PACKAGES_NOTE
+$_pins_line"
+            else
+                AGENT_PACKAGES_NOTE="$_pins_line"
+            fi
+        fi
     fi
     if [ -n "$AGENT_ARCHIVE" ]; then
         # The configuration is passed explicitly rather than left to the scheme's archive
@@ -594,5 +660,12 @@ else
 fi
 
 echo
+if [ -n "$AGENT_PACKAGES_NOTE" ]; then
+    echo "  mlx-agent packages:"
+    printf '%s\n' "$AGENT_PACKAGES_NOTE" | while IFS= read -r _note_line; do
+        echo "    ${YELLOW}$_note_line${RESET}"
+    done
+    echo
+fi
 echo "  ${GREEN}Done.${RESET} $(basename "$APP_BUNDLE") is ready."
 echo
