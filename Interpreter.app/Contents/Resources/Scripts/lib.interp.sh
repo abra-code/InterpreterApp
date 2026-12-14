@@ -222,13 +222,15 @@ resolve_model_dir() {
 model_label_for() { /usr/bin/basename "$1"; }
 
 # The model FAMILY of an installed dir / repo name, matched case-insensitively on the name:
-# translategemma | milmmt | generic. The family decides how a translation job is composed
-# (chat messages vs raw completion prompt) and how the broker is spawned.
+# translategemma | milmmt | hymt3 | hymt | generic (hymt is Hy-MT2, still recognized for
+# installs made before Hy-MT3 replaced it in the catalog). The family decides how a translation
+# job is composed (chat messages vs raw completion prompt) and how the broker is spawned.
 model_family_of() {   # $1 = model dir path or repo name
     local _b=$(/usr/bin/basename "$1" | /usr/bin/tr '[:upper:]' '[:lower:]')
     case "$_b" in
         *translategemma*) echo translategemma ;;
         *milmmt*)         echo milmmt ;;
+        *hy-mt3*|*hymt3*) echo hymt3 ;;
         *hy-mt*|*hymt*)   echo hymt ;;
         *)                echo generic ;;
     esac
@@ -257,11 +259,12 @@ list_model_dirs() {
 model_display_label() {   # $1 = model dir path
     local _b="$(/usr/bin/basename "$1")" _p="" _q="" _f=""
     local _l=$(/usr/bin/printf '%s' "$_b" | /usr/bin/tr '[:upper:]' '[:lower:]')
-    case "$_l" in *-27b-*) _p="27B" ;; *-12b-*) _p="12B" ;; *-4b-*) _p="4B" ;; *-7b-*) _p="7B" ;; *-1.8b-*) _p="1.8B" ;; esac
-    case "$_l" in *8bit) _q="8-bit" ;; *6bit) _q="6-bit" ;; *5bit) _q="5-bit" ;; *4bit) _q="4-bit" ;; esac
+    case "$_l" in *-30b-a3b-*) _p="30B-A3B" ;; *-27b-*) _p="27B" ;; *-12b-*) _p="12B" ;; *-4b-*) _p="4B" ;; *-7b-*) _p="7B" ;; *-1.8b-*) _p="1.8B" ;; esac
+    case "$_l" in *8bit) _q="8-bit" ;; *6bit) _q="6-bit" ;; *5bit) _q="5-bit" ;; *4bit) _q="4-bit" ;; *2bit) _q="2-bit" ;; esac
     case "$(model_family_of "$_b")" in
         translategemma) _f="TranslateGemma" ;;
         milmmt)         _f="MiLMMT-46" ;;
+        hymt3)          _f="Hy-MT3" ;;
         hymt)           _f="Hy-MT2" ;;
     esac
     if [ -n "$_f" ] && [ -n "$_p" ] && [ -n "$_q" ]; then /usr/bin/printf '%s %s (%s)' "$_f" "$_p" "$_q"; else /usr/bin/printf '%s' "$_b"; fi
@@ -710,19 +713,19 @@ populate_language_pickers() {   # $1 = spool
 #     card - "Translate this from <From> to <To>:\n<From>: ...\n<To>:" with add_special_tokens
 #     false and ENGLISH LANGUAGE NAMES, not codes. The \n in the heredoc below are literal
 #     two-character sequences, which is exactly what the JSON string needs.
-#   - hymt: Hy-MT2 IS a chat-template family, but takes a plain instruction string (the official
-#     model-card English template, target language by ENGLISH NAME), not TranslateGemma's
-#     structured content. The template names only the target; the source name is still resolved
-#     as the support check.
-# Returns non-zero (publishing nothing) only when a named-language path (milmmt, hymt) cannot
+#   - hymt3, hymt: Hy-MT3 and Hy-MT2 are chat-template families, but take a plain instruction
+#     string (the official model-card English template, the same for both generations, target
+#     language by ENGLISH NAME), not TranslateGemma's structured content. The template names
+#     only the target; the source name is still resolved as the support check.
+# Returns non-zero (publishing nothing) only when a named-language path (milmmt, hymt3, hymt) cannot
 # resolve its language names - the caller surfaces that as a UI error.
 publish_translation_job() {   # $1 = spool, $2 = from code, $3 = to code ; source text on STDIN
     local _spool="$1" _from="$2" _to="$3"
     local _family=$(model_family_of "$(/bin/cat "$_spool/model.dir" 2>/dev/null)")
     local _from_name="" _to_name=""
-    case "$_family" in milmmt|hymt)
+    case "$_family" in milmmt|hymt3|hymt)
         # Names come from the family's language file (its prompt names differ from the display
-        # names - Portuguese/Norwegian for MiLMMT, plain "Chinese" for Hy-MT2), which doubles as
+        # names - Portuguese/Norwegian for MiLMMT, plain "Chinese" for Hy-MT), which doubles as
         # the support check: an unsupported code resolves to nothing and the job is refused
         # rather than mistranslated.
         _from_name=$(family_prompt_lang_name "$_family" "$_from")
@@ -746,7 +749,7 @@ publish_translation_job() {   # $1 = spool, $2 = from code, $3 = to code ; sourc
         /bin/cat > "$_spool/job.json.tmp" <<EOF
 {"epoch":$_epoch,"output":"stitch","budget_tokens":$BUDGET_TOKENS,"text_file":"$_srcfile","add_special_tokens":false,"prompt":"Translate this from $_from_name to $_to_name:\n$_from_name: {{chunk}}\n$_to_name:"}
 EOF
-    elif [ "$_family" = hymt ]; then
+    elif [ "$_family" = hymt3 ] || [ "$_family" = hymt ]; then
         /bin/cat > "$_spool/job.json.tmp" <<EOF
 {"epoch":$_epoch,"output":"stitch","budget_tokens":$BUDGET_TOKENS,"text_file":"$_srcfile","messages":[{"role":"user","content":"Translate the following text into $_to_name. Note that you should only output the translated result without any additional explanation:\n\n{{chunk}}"}]}
 EOF

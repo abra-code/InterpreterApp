@@ -70,7 +70,18 @@ check "which really is fewer than the full list" "yes" \
 # index migration resolves against it.
 check "while langcodes.all stays complete" "$total" "$(langcodes_all | /usr/bin/grep -c '')"
 
+section "Hy-MT3 has its own list, which covers every app language"
+hy3="$(make_gguf_model hy-mt3-7b-8bit)"
+prepare_for_model "$hy3"
+hymt3_rows="$(/usr/bin/grep -vc '^[[:space:]]*#' "$APP_RESOURCES/languages.hymt3.tsv")"
+check "recorded as its own family, not Hy-MT2's" "hymt3" "$(langfamily)"
+check "it offers every row of its file" "$hymt3_rows" "$(langcodes | /usr/bin/grep -c '')"
+check "and its file names every app language" "$total" "$hymt3_rows"
+check "so Afrikaans, which Hy-MT2 lacks, is offered" "yes" \
+    "$([ -n "$(interp_call lang_code_index "$(spool_dir)" af)" ] && echo yes || echo no)"
+
 section "a language the family does not support is absent from its list"
+prepare_for_model "$hy"
 check "Afrikaans is in the shipped list" "1" \
     "$(/usr/bin/grep -c $'\taf$' "$APP_RESOURCES/languages.tsv")"
 check "but Hy-MT2 does not offer it" "" \
@@ -171,6 +182,14 @@ check "an unsupported code has no name"     "" \
     "$(interp_call family_prompt_lang_name hymt af)"
 check "and neither does a family with no file" "" \
     "$(interp_call family_prompt_lang_name translategemma en)"
+# Hy-MT3's table uses the same names as Hy-MT2's for the languages they share,
+# and plain "Norwegian" for Bokmal.
+check "Hy-MT3 calls zh-Hans plain Chinese"  "Chinese" \
+    "$(interp_call family_prompt_lang_name hymt3 zh-Hans)"
+check "and nb plain Norwegian"              "Norwegian" \
+    "$(interp_call family_prompt_lang_name hymt3 nb)"
+check "and names Afrikaans"                 "Afrikaans" \
+    "$(interp_call family_prompt_lang_name hymt3 af)"
 
 section "TranslateGemma gets structured content keyed by CODE"
 prepare_for_model "$tg"
@@ -202,6 +221,16 @@ printf 'Hello world' | interp_call publish_translation_job "$(spool_dir)" en zh-
 check "it is a chat message"  "yes" "$(job_says '"messages"')"
 check "naming the target in English" "yes" \
     "$(job_says 'Translate the following text into Chinese')"
+check "and asking for no commentary"  "yes" \
+    "$(job_says 'without any additional explanation')"
+check "no structured content"  "no" "$(job_says '"source_lang_code"')"
+
+section "Hy-MT3 gets the same chat instruction, with its own names"
+prepare_for_model "$hy3"
+printf 'Hello world' | interp_call publish_translation_job "$(spool_dir)" en af
+check "it is a chat message"  "yes" "$(job_says '"messages"')"
+check "naming a target only Hy-MT3 supports" "yes" \
+    "$(job_says 'Translate the following text into Afrikaans')"
 check "and asking for no commentary"  "yes" \
     "$(job_says 'without any additional explanation')"
 check "no structured content"  "no" "$(job_says '"source_lang_code"')"

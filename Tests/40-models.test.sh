@@ -67,6 +67,16 @@ check "TranslateGemma"      "translategemma" "$(interp_call model_family_of tran
 check "MiLMMT-46"           "milmmt"         "$(interp_call model_family_of MiLMMT-46-12B-4bit)"
 check "Hy-MT2, hyphenated"  "hymt"           "$(interp_call model_family_of Hy-MT2-7B-Q4)"
 check "Hy-MT2, run together" "hymt"          "$(interp_call model_family_of hymt-7b)"
+# Hy-MT3 is its own family (its own language list), and must not be swallowed by
+# the Hy-MT2 pattern that also matches its name.
+check "Hy-MT3, hyphenated"  "hymt3"          "$(interp_call model_family_of Hy-MT3-30B-A3B-4bit)"
+check "Hy-MT3, run together" "hymt3"         "$(interp_call model_family_of hymt3-7b)"
+check "a mixture-of-experts label names total and active params" "Hy-MT3 30B-A3B (4-bit)" \
+    "$(interp_call model_display_label "$(models_dir)/Hy-MT3-30B-A3B-4bit")"
+check "and a 2-bit build says so"           "Hy-MT3 30B-A3B (2-bit)" \
+    "$(interp_call model_display_label "$(models_dir)/Hy-MT3-30B-A3B-2bit")"
+check "a dense Hy-MT3 label"                "Hy-MT3 1.8B (8-bit)" \
+    "$(interp_call model_display_label "$(models_dir)/Hy-MT3-1.8B-8bit")"
 check "anything else"       "generic"        "$(interp_call model_family_of some-other-model)"
 # Repo names differ in case between families (TranslateGemma uses -12b-, MiLMMT
 # uses -12B-), so the parsing is case-insensitive on both sides.
@@ -103,17 +113,19 @@ check "a non-numeric row"  "" "$(interp_call curated_row "$(cache_dir)/curated.t
 section "family display names and blurbs"
 check "TranslateGemma" "TranslateGemma" "$(interp_call family_display_name translategemma)"
 check "MiLMMT-46"      "MiLMMT-46"      "$(interp_call family_display_name milmmt)"
+check "Hy-MT3"         "Hy-MT3"         "$(interp_call family_display_name hymt3)"
 check "Hy-MT2"         "Hy-MT2"         "$(interp_call family_display_name hymt)"
 check "an unknown family passes through" "whatever" "$(interp_call family_display_name whatever)"
 check "every shipped family has a blurb" "yes" \
     "$([ -n "$(interp_call family_blurb translategemma)" ] &&
        [ -n "$(interp_call family_blurb milmmt)" ] &&
+       [ -n "$(interp_call family_blurb hymt3)" ] &&
        [ -n "$(interp_call family_blurb hymt)" ] && echo yes || echo no)"
 check "an unknown one has none" "" "$(interp_call family_blurb whatever)"
 # Card fields are interpolated into JSON, so a quote or a backslash in one would
 # produce an unparseable element rather than a wrong-looking card.
 check "no blurb carries a character that would break the JSON" "0" \
-    "$(for fam in translategemma milmmt hymt; do interp_call family_blurb "$fam"; done \
+    "$(for fam in translategemma milmmt hymt3 hymt; do interp_call family_blurb "$fam"; done \
         | /usr/bin/grep -c '["\\]')"
 
 section "sizes are rendered, and an unknown size says so"
@@ -498,6 +510,175 @@ check "a machine too small for anything is offered no cards" "" \
     "$(interp_call interp_curate_models "$cache")"
 check "and an empty catalog is refused outright" "no" \
     "$(interp_is interp_curate_models "$(cache_dir)/nonexistent.tsv")"
+
+section "translation: one best and one fast pick across families, then the rest"
+# The translation chooser reads the catalog in GLOBAL quality order and picks
+# across families, so the exact card list per Mac size is the whole contract.
+# Sizes are the real download sizes, rounded; the thresholds are peak =
+# weights*1.15 + 1.5 GB against 75% of RAM (runs well) and 92% (offered, Heavy).
+xcache="$(cache_dir)/curated-across.tsv"
+write_xcache() {
+    /bin/mkdir -p "$(cache_dir)"
+    {
+        printf 'hymt3\ttencent\tHy-MT3-30B-A3B-4bit\t30A3\t4\t19500000000\n'
+        printf 'hymt3\ttencent\tHy-MT3-30B-A3B-2bit\t30A3\t2\t13100000000\n'
+        printf 'hymt3\ttencent\tHy-MT3-7B-8bit\t7\t8\t8700000000\n'
+        printf 'hymt3\ttencent\tHy-MT3-7B-4bit\t7\t4\t5100000000\n'
+        printf 'translategemma\tabracode\ttranslategemma-27b-it-6bit\t27\t6\t22000000000\n'
+        printf 'translategemma\tabracode\ttranslategemma-27b-it-4bit\t27\t4\t15200000000\n'
+        printf 'translategemma\tabracode\ttranslategemma-12b-it-6bit\t12\t6\t9600000000\n'
+        printf 'hymt3\ttencent\tHy-MT3-1.8B-8bit\t1.8\t8\t1900000000\n'
+        printf 'translategemma\tabracode\ttranslategemma-4b-it-8bit\t4\t8\t4200000000\n'
+    } > "$xcache"
+}
+write_xcache
+# One "section repo heavy" item per card, joined with ";".
+cards_at() { # <GB>
+    machine_ram_gb "$1"
+    interp_call interp_curate_models "$xcache" \
+        | /usr/bin/awk -F'\t' '{ printf "%s%s %s %s", (NR > 1 ? ";" : ""), $1, $4, $7 }'
+}
+# An 8 GB Mac: only the 1.8B runs well, so it is the best pick and there is no
+# separate fast one; the 7B 4-bit is still offered, marked Heavy.
+check "8 GB" \
+    "best Hy-MT3-1.8B-8bit 0;other Hy-MT3-7B-4bit 1;other translategemma-4b-it-8bit 0" \
+    "$(cards_at 8)"
+# 16 GB: the 7B 8-bit is best; its 4-bit sibling is not offered again as an
+# other card, because each family and size appears once.
+check "16 GB" \
+    "best Hy-MT3-7B-8bit 0;fast Hy-MT3-1.8B-8bit 0;other translategemma-12b-it-6bit 0;other translategemma-4b-it-8bit 0" \
+    "$(cards_at 16)"
+# 24 GB: the 30B fits only at 2 bits, which still beats the 7B.
+check "24 GB" \
+    "best Hy-MT3-30B-A3B-2bit 0;fast Hy-MT3-1.8B-8bit 0;other Hy-MT3-7B-8bit 0;other translategemma-27b-it-4bit 0;other translategemma-12b-it-6bit 0;other translategemma-4b-it-8bit 0" \
+    "$(cards_at 24)"
+# 32 GB: the 30B 4-bit. TranslateGemma 27B would be Heavy at 6 bits, so its
+# card is the 4-bit build that runs well.
+check "32 GB" \
+    "best Hy-MT3-30B-A3B-4bit 0;fast Hy-MT3-1.8B-8bit 0;other Hy-MT3-7B-8bit 0;other translategemma-27b-it-4bit 0;other translategemma-12b-it-6bit 0;other translategemma-4b-it-8bit 0" \
+    "$(cards_at 32)"
+machine_ram_gb 32
+check "a mixture-of-experts card names total and active parameters" "Hy-MT3 30B-A3B (4-bit)" \
+    "$(interp_call interp_curate_models "$xcache" | /usr/bin/sed -n 1p | /usr/bin/cut -f5)"
+# Text Transform keeps its per-family sections; only translation changed.
+check "Text Transform still curates into its own three sections" "" \
+    "$(interp_eval "INTERP_KIND=transform; interp_curate_models '$xcache'" \
+        | /usr/bin/cut -f1 | /usr/bin/grep -v -x -E 'best|recommended|faster')"
+check "and does produce cards from the same catalog" "yes" \
+    "$([ -n "$(interp_eval "INTERP_KIND=transform; interp_curate_models '$xcache'")" ] && echo yes || echo no)"
+
+section "the shipped translation catalog is well formed"
+# The curation trusts the catalog's columns and order, so a malformed row would
+# silently drop or mislabel a model rather than fail.
+catalog="$APP_RESOURCES/models.catalog.tsv"
+check "every row has 5 columns, or 7 for a GGUF model" "" \
+    "$(/usr/bin/awk -F'\t' '!/^#/ && NF && NF != 5 && !(NF == 7 && $6 == "gguf") { print NR": "$0 }' "$catalog")"
+check "params are billions, or <total>A<active> for a mixture of experts" "" \
+    "$(/usr/bin/awk -F'\t' '!/^#/ && NF && $4 !~ /^[0-9]+(\.[0-9]+)?(A[0-9]+(\.[0-9]+)?)?$/ { print NR": "$4 }' "$catalog")"
+check "every family has a display name and a blurb" "" \
+    "$(for fam in $(/usr/bin/awk -F'\t' '!/^#/ && NF { print $1 }' "$catalog" | /usr/bin/sort -u); do
+         [ "$(interp_call family_display_name "$fam")" != "$fam" ] && [ -n "$(interp_call family_blurb "$fam")" ] || echo "$fam"
+       done)"
+check "Hy-MT2 is no longer offered" "0" \
+    "$(/usr/bin/awk -F'\t' '!/^#/ && $1 == "hymt"' "$catalog" | /usr/bin/grep -c .)"
+check "Hy-MT3 is" "yes" \
+    "$([ "$(/usr/bin/awk -F'\t' '!/^#/ && $1 == "hymt3"' "$catalog" | /usr/bin/grep -c .)" -gt 0 ] && echo yes || echo no)"
+check "and every catalog family is one model_family_of recognizes" "" \
+    "$(/usr/bin/awk -F'\t' '!/^#/ && NF { print $1 "\t" $3 }' "$catalog" | while IFS="$(printf '\t')" read -r fam repo; do
+         [ "$(interp_call model_family_of "$repo")" = "$fam" ] || echo "$repo"
+       done)"
+
+section "the real loader paints a cached curation only when it matches the catalog"
+# Everywhere else the loader is a fake; here it runs for real, in cached mode,
+# which touches no network. It must put the translation sections into their
+# boxes (best 1100, fast 1200, other 1300), and it must not paint a cache an
+# older app version left behind: that may name a retired model.
+reset_document
+omc_control_defaults models.window
+machine_ram_gb 32
+write_curated \
+  "best|hymt3|tencent|Hy-MT3-30B-A3B-4bit|Hy-MT3 30B-A3B (4-bit)|1000|0|Most accurate." \
+  "fast|hymt3|tencent|Hy-MT3-1.8B-8bit|Hy-MT3 1.8B (8-bit)|1000|0|Fast." \
+  "other|translategemma|abracode|translategemma-12b-it-6bit|TranslateGemma 12B (6-bit)|1000|0|Other."
+/bin/rm -f "$(cache_dir)/curated.stamp"
+# The app starts the loader with /bin/sh (the script is not executable).
+/bin/sh "$APP_SCRIPTS/interp.models.load.sh" "$OMC_ACTIONUI_WINDOW_UUID" cached >"$OMCTEST_WORK/loader.log" 2>&1
+loader_rc=$?
+check "the loader ran cleanly" "0 " "$loader_rc $(/bin/cat "$OMCTEST_WORK/loader.log")"
+check "a cache with no catalog stamp is not painted" "0" \
+    "$(ui_writes 1102 | /usr/bin/grep -c .)"
+check "and no card was recorded" "no" \
+    "$([ -s "$(chooser_marker)/cards" ] && echo yes || echo no)"
+interp_call interp_cache_stamp > "$(cache_dir)/curated.stamp"
+/bin/sh "$APP_SCRIPTS/interp.models.load.sh" "$OMC_ACTIONUI_WINDOW_UUID" cached >"$OMCTEST_WORK/loader.log" 2>&1
+loader_rc=$?
+check "and ran cleanly again" "0 " "$loader_rc $(/bin/cat "$OMCTEST_WORK/loader.log")"
+check "a cache stamped with this catalog is painted" "3" \
+    "$(/usr/bin/grep -c '' "$(chooser_marker)/cards" 2>/dev/null)"
+check "the best card went into the first box" "1" "$(ui_writes 1102 | /usr/bin/grep -c .)"
+check "the fast card into the second"         "1" "$(ui_writes 1202 | /usr/bin/grep -c .)"
+check "the other card into the third"         "1" "$(ui_writes 1302 | /usr/bin/grep -c .)"
+check "and all three boxes were shown" "yes" \
+    "$([ "$(ui_writes 1100 | /usr/bin/grep -c omc_show)" -ge 1 ] &&
+       [ "$(ui_writes 1200 | /usr/bin/grep -c omc_show)" -ge 1 ] &&
+       [ "$(ui_writes 1300 | /usr/bin/grep -c omc_show)" -ge 1 ] && echo yes || echo no)"
+check "cached mode asked nothing of the network" "0" "$(fake_calls curl)"
+omc_run interp.models.cancel
+/bin/rm -f "$(cache_dir)/curated.tsv" "$(cache_dir)/curated.stamp"
+
+section "an installed model of a retired family keeps a card, its info sheet and Delete"
+# Hy-MT2 shipped in 1.0 and is no longer in the catalog. Without a card, a user
+# who installed it could neither read its info nor delete it from the app.
+reset_document
+machine_ram_gb 32
+write_xcache
+make_gguf_model Hy-MT2-7B-8bit >/dev/null
+retired="$(interp_call interp_curate_models "$xcache" | /usr/bin/grep 'Hy-MT2')"
+check "it gets exactly one card" "1" "$(printf '%s\n' "$retired" | /usr/bin/grep -c .)"
+check "in Other Models, labeled like any other, never Heavy" "other|hymt|tencent|Hy-MT2-7B-8bit|Hy-MT2 7B (8-bit)|0" \
+    "$(printf '%s\n' "$retired" | /usr/bin/awk -F'\t' '{ print $1 "|" $2 "|" $3 "|" $4 "|" $5 "|" $7 }')"
+# The fake weights file is "GGUF\n": the size is what is on disk, not a download.
+check "sized from the disk" "5" "$(printf '%s\n' "$retired" | /usr/bin/cut -f6)"
+check "and placed after the catalog's cards" "Hy-MT2-7B-8bit" \
+    "$(interp_call interp_curate_models "$xcache" | /usr/bin/tail -1 | /usr/bin/cut -f4)"
+check "a retired model that is not installed is never offered" "0" \
+    "$(interp_call interp_curate_models "$xcache" | /usr/bin/grep -c 'Hy-MT2-7B-4bit')"
+check "nor in the Text Transform chooser" "0" \
+    "$(interp_eval "INTERP_KIND=transform; interp_curate_models '$xcache'" | /usr/bin/grep -c 'Hy-MT2')"
+/bin/rm -rf "$(models_dir)/Hy-MT2-7B-8bit"
+check "and the card goes when the model does" "0" \
+    "$(interp_call interp_curate_models "$xcache" | /usr/bin/grep -c 'Hy-MT2')"
+# Its info sheet links the real GGUF repository, from models.retired.tsv.
+open_chooser
+write_curated "other|hymt|tencent|Hy-MT2-7B-8bit|Hy-MT2 7B (8-bit)|5|0|Retired."
+omc_trigger 2013
+omc_run interp.models.info
+info_md="$(ui_value 4010)"
+check "the info sheet credits Tencent's Hy-MT2" "yes" "$(contains "$info_md" "Created by Tencent (Hy-MT2).")"
+check "and links the real repository" "yes" "$(contains "$info_md" "huggingface.co/tencent/Hy-MT2-7B-GGUF")"
+omc_run interp.models.cancel
+/bin/rm -f "$(cache_dir)/curated.tsv"
+# A cached curation can still hold the card of a retired model deleted since
+# (in Finder, or while offline): painting it would offer a retired model for
+# download. Its row still counts, so the next card keeps its id.
+reset_document
+omc_control_defaults models.window
+write_curated \
+  "other|hymt|tencent|Hy-MT2-7B-8bit|Hy-MT2 7B (8-bit)|5|0|Retired." \
+  "other|translategemma|abracode|translategemma-12b-it-6bit|TranslateGemma 12B (6-bit)|1000|0|Other."
+interp_call interp_cache_stamp > "$(cache_dir)/curated.stamp"
+/bin/sh "$APP_SCRIPTS/interp.models.load.sh" "$OMC_ACTIONUI_WINDOW_UUID" cached >"$OMCTEST_WORK/loader.log" 2>&1
+check "a deleted retired model's cached card is not painted" "2020" \
+    "$(/bin/cat "$(chooser_marker)/cards" 2>/dev/null | /usr/bin/tr '\n' ' ' | /usr/bin/sed 's/ $//')"
+omc_run interp.models.cancel
+/bin/rm -f "$(cache_dir)/curated.tsv" "$(cache_dir)/curated.stamp"
+
+section "the cache stamp follows the catalog and the curation rules"
+check "it is not empty" "yes" "$([ -n "$(interp_call interp_cache_stamp)" ] && echo yes || echo no)"
+check "and differs between the two choosers" "yes" \
+    "$([ "$(interp_call interp_cache_stamp)" != "$(interp_eval 'INTERP_KIND=transform; INTERP_CATALOG_TSV="$OMC_APP_BUNDLE_PATH/Contents/Resources/models.transform.catalog.tsv"; interp_cache_stamp')" ] && echo yes || echo no)"
+check "a missing catalog gives no stamp, which never matches" "" \
+    "$(interp_eval 'INTERP_CATALOG_TSV=/nonexistent; interp_cache_stamp')"
 
 section "a repo's download size comes from the Hugging Face tree API"
 # The only positive control the curl fake has. The response is the shape

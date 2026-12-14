@@ -9,6 +9,15 @@ interp_apply_kind transform
 
 "$dialog" "$window_uuid" 900 "Text Transform Models"
 "$dialog" "$window_uuid" 901 "Download a model to rewrite text on your Mac. These choices are picked for your Mac's memory; the Recommended section is the best balance of quality and speed."
+# The window's own section headings are the translation chooser's (one best and one fast pick
+# across families); transform families do different jobs, so this chooser keeps per-family
+# Best Quality / Recommended / Faster sections (curate_by_family.awk).
+"$dialog" "$window_uuid" 1101 "Best Quality"
+"$dialog" "$window_uuid" 1103 "Highest quality, but slower and more memory-demanding. A heavy model uses most of this Mac's memory, so other apps may slow down while it runs."
+"$dialog" "$window_uuid" 1201 "Recommended"
+"$dialog" "$window_uuid" 1203 "Near-top quality and much faster than the largest models - the best balance of accuracy and speed for everyday use."
+"$dialog" "$window_uuid" 1301 "Faster"
+"$dialog" "$window_uuid" 1303 "Fewest parameters, so they run quickest. Handle everyday text well, but can miss nuance the larger models catch."
 
 # The shared chooser init, running on the transform bindings applied above.
 source "$SCRIPTS_DIR/interp.models.init.sh"

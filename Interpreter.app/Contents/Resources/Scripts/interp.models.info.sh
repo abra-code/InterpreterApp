@@ -3,7 +3,7 @@
 # HuggingFace download source, where it installs locally, creator credit, and the license
 # notice as MARKDOWN - clickable source/license links, which the old omc_present_alert (plain
 # strings only) could not render. The Gemma families share the mandatory Gemma terms links
-# (the full text ships in NOTICE.txt beside the downloaded weights); Hy-MT2 is Apache 2.0.
+# (the full text ships in NOTICE.txt beside the downloaded weights); Hy-MT3 and Hy-MT2 are Apache 2.0.
 # The sheet's content Text (id 4010) is populated right after presentation - modal views are
 # registered in the window's pool ON present, so the set can target them immediately.
 
@@ -26,6 +26,7 @@ EOF
 
 case "$fam" in
     milmmt) credit="Created by Xiaomi (MiLMMT-46, built on Google Gemma 3)."; build="MLX build" ;;
+    hymt3)  credit="Created by Tencent (Hy-MT3)."; build="GGUF build (runs on the bundled llama.cpp)" ;;
     hymt)   credit="Created by Tencent (Hy-MT2)."; build="GGUF build (runs on the bundled llama.cpp)" ;;
     humanizer|gohumanize)
             credit="Created by $author ($(family_display_name "$fam"))."; build="GGUF build (runs on the bundled llama.cpp)" ;;
@@ -34,15 +35,19 @@ case "$fam" in
     *)      credit="Created by Google (TranslateGemma, built on Gemma 3)."; build="MLX build" ;;
 esac
 case "$fam" in
-    hymt|humanizer|gohumanize|gemma4it) license="**License:** distributed under the [Apache License, Version 2.0](https://www.apache.org/licenses/LICENSE-2.0)." ;;
+    hymt3|hymt|humanizer|gohumanize|gemma4it) license="**License:** distributed under the [Apache License, Version 2.0](https://www.apache.org/licenses/LICENSE-2.0)." ;;
     *)    license="**License:** provided under and subject to the [Gemma Terms of Use](https://ai.google.dev/gemma/terms). Use is also subject to the [Gemma Prohibited Use Policy](https://ai.google.dev/gemma/prohibited_use_policy)." ;;
 esac
 
 # A gguf row's real repo comes from the catalog's gguf_file column ("repo/file.gguf" form);
-# the curated repo column is then only the local install name.
+# the curated repo column is then only the local install name. A retired model's row is in
+# models.retired.tsv instead (translation only: interp_retired_tsv prints nothing for text
+# transform).
 hf_name="$repo"
+retired_list="$(interp_retired_tsv)"
 gf=$(/usr/bin/awk -F"$tab" -v a="$author" -v n="$repo" \
-    '/^[[:space:]]*#/ { next } $2==a && $3==n && $6=="gguf" { print $7; exit }' "$INTERP_CATALOG_TSV")
+    '/^[[:space:]]*#/ { next } $2==a && $3==n && $6=="gguf" { print $7; exit }' \
+    "$INTERP_CATALOG_TSV" ${retired_list:+"$retired_list"})
 case "$gf" in */*) hf_name="${gf%%/*}" ;; esac
 url="https://huggingface.co/$author/$hf_name"
 

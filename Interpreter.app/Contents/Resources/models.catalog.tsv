@@ -1,7 +1,12 @@
-# models.catalog.tsv - the model families and variants the chooser offers, best -> smallest
-# WITHIN each family (this order is the quality ranking curation relies on). Columns:
+# models.catalog.tsv - the translation models the chooser offers, in GLOBAL QUALITY ORDER: best
+# first, across every family. The translation chooser picks the first row that runs well in this
+# Mac's memory as its best card, so this order IS the ranking (curate_across_families.awk). It
+# comes from blind-judged translation spikes (December 2026: Polish, English, German, Chinese and
+# Japanese targets); a quant of one model sits below a higher quant of it. Columns:
 #   family <TAB> hf_author <TAB> repo_name <TAB> params_billions <TAB> quant_bits
 #     [<TAB> engine <TAB> gguf_file]
+# params_billions is the total, or <total>A<active> for a mixture-of-experts model ("30A3": 30B
+# weights, 3B active per token); speed follows the active count, which picks the Fast card.
 # The two optional trailing columns declare a llama.cpp-served model: engine "gguf" plus the
 # one quant file to download from the repo (a GGUF repo holds many quants; the row prices and
 # fetches ONLY that file). Omitted = engine mlx, whole-repo download. Because one GGUF repo
@@ -13,17 +18,22 @@
 # skipped silently by the catalog fetch, so planned-but-unpublished conversions can stay
 # listed here and light up the moment they are uploaded. When publishing MiLMMT conversions
 # under a different account, change the hf_author column here - nothing else references it.
+# Hy-MT2 (family hymt) was retired in favor of Hy-MT3; installed copies keep working.
+hymt3	tencent	Hy-MT3-30B-A3B-8bit	30A3	8	gguf	Hy-MT3-30B-A3B-GGUF/Hy-MT3-30B-A3B-Q8_0.gguf
+hymt3	tencent	Hy-MT3-30B-A3B-4bit	30A3	4	gguf	Hy-MT3-30B-A3B-GGUF/Hy-MT3-30B-A3B-Q4_K_M.gguf
+hymt3	tencent	Hy-MT3-30B-A3B-2bit	30A3	2	gguf	Hy-MT3-30B-A3B-GGUF/Hy-MT3-30B-A3B-IQ2.gguf
+hymt3	tencent	Hy-MT3-7B-8bit	7	8	gguf	Hy-MT3-7B-GGUF/Hy-MT3-7B-Q8_0.gguf
+hymt3	tencent	Hy-MT3-7B-4bit	7	4	gguf	Hy-MT3-7B-GGUF/Hy-MT3-7B-Q4_K_M.gguf
 translategemma	mlx-community	translategemma-27b-it-8bit	27	8
 translategemma	mlx-community	translategemma-27b-it-6bit	27	6
 translategemma	mlx-community	translategemma-27b-it-4bit	27	4
 translategemma	mlx-community	translategemma-12b-it-8bit	12	8
 translategemma	mlx-community	translategemma-12b-it-6bit	12	6
 translategemma	mlx-community	translategemma-12b-it-4bit	12	4
-translategemma	mlx-community	translategemma-4b-it-8bit	4	8
-translategemma	mlx-community	translategemma-4b-it-4bit	4	4
 milmmt	mlx-community	MiLMMT-46-12B-v0.1-6bit	12	6
 milmmt	mlx-community	MiLMMT-46-12B-v0.1-4bit	12	4
 milmmt	mlx-community	MiLMMT-46-4B-v0.1-6bit	4	6
-hymt	tencent	Hy-MT2-7B-8bit	7	8	gguf	Hy-MT2-7B-GGUF/HY-MT2-7B-Q8_0.gguf
-hymt	tencent	Hy-MT2-7B-4bit	7	4	gguf	Hy-MT2-7B-GGUF/Hy-MT2-7B-Q4_K_M.gguf
-hymt	tencent	Hy-MT2-1.8B-8bit	1.8	8	gguf	Hy-MT2-1.8B-GGUF/Hy-MT2-1.8B-Q8_0.gguf
+hymt3	tencent	Hy-MT3-1.8B-8bit	1.8	8	gguf	Hy-MT3-1.8B-GGUF/Hy-MT3-1.8B-Q8_0.gguf
+hymt3	tencent	Hy-MT3-1.8B-4bit	1.8	4	gguf	Hy-MT3-1.8B-GGUF/Hy-MT3-1.8B-Q4_K_M.gguf
+translategemma	mlx-community	translategemma-4b-it-8bit	4	8
+translategemma	mlx-community	translategemma-4b-it-4bit	4	4

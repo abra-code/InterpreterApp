@@ -23,7 +23,7 @@
       "type": "Text",
       "id": 901,
       "properties": {
-        "text": "Download a model to translate on your Mac. These choices are picked for your Mac's memory; the Recommended section is the best balance of quality and speed.",
+        "text": "Download a model to translate on your Mac. These choices are picked for your Mac's memory: the first is the most accurate model that runs well on it, and Fast trades some accuracy for speed.",
         "font": "callout",
         "foregroundStyle": "secondary"
       }
@@ -40,8 +40,8 @@
             "id": 1100,
             "properties": { "hidden": true, "spacing": 8, "alignment": "leading", "frame": { "maxWidth": "infinity" } },
             "children": [
-              { "type": "Text", "id": 1101, "properties": { "text": "Best Quality", "font": "headline", "foregroundStyle": "secondary" } },
-              { "type": "Text", "id": 1103, "properties": { "text": "Highest quality, but slower and more memory-demanding. A heavy model uses most of this Mac's memory, so other apps may slow down while it runs.", "font": "caption", "foregroundStyle": "secondary" } },
+              { "type": "Text", "id": 1101, "properties": { "text": "Best for This Mac", "font": "headline", "foregroundStyle": "secondary" } },
+              { "type": "Text", "id": 1103, "properties": { "text": "The most accurate translator that runs well in this Mac's memory.", "font": "caption", "foregroundStyle": "secondary" } },
               { "type": "VStack", "id": 1102, "properties": { "spacing": 8, "alignment": "leading", "frame": { "maxWidth": "infinity" } }, "children": [] }
             ]
           },
@@ -50,8 +50,8 @@
             "id": 1200,
             "properties": { "hidden": true, "spacing": 8, "alignment": "leading", "frame": { "maxWidth": "infinity" } },
             "children": [
-              { "type": "Text", "id": 1201, "properties": { "text": "Recommended", "font": "headline", "foregroundStyle": "secondary" } },
-              { "type": "Text", "id": 1203, "properties": { "text": "Near-top quality and much faster than the largest models - the best balance of accuracy and speed for everyday use.", "font": "caption", "foregroundStyle": "secondary" } },
+              { "type": "Text", "id": 1201, "properties": { "text": "Fast", "font": "headline", "foregroundStyle": "secondary" } },
+              { "type": "Text", "id": 1203, "properties": { "text": "Much faster and smaller, but less accurate: good for getting the gist of a text quickly.", "font": "caption", "foregroundStyle": "secondary" } },
               { "type": "VStack", "id": 1202, "properties": { "spacing": 8, "alignment": "leading", "frame": { "maxWidth": "infinity" } }, "children": [] }
             ]
           },
@@ -60,8 +60,8 @@
             "id": 1300,
             "properties": { "hidden": true, "spacing": 8, "alignment": "leading", "frame": { "maxWidth": "infinity" } },
             "children": [
-              { "type": "Text", "id": 1301, "properties": { "text": "Faster", "font": "headline", "foregroundStyle": "secondary" } },
-              { "type": "Text", "id": 1303, "properties": { "text": "Fewest parameters, so they run quickest. Handle everyday text well, but can miss nuance the larger models catch.", "font": "caption", "foregroundStyle": "secondary" } },
+              { "type": "Text", "id": 1301, "properties": { "text": "Other Models", "font": "headline", "foregroundStyle": "secondary" } },
+              { "type": "Text", "id": 1303, "properties": { "text": "More models that fit this Mac, most accurate first. A heavy model uses most of this Mac's memory, so other apps may slow down while it runs.", "font": "caption", "foregroundStyle": "secondary" } },
               { "type": "VStack", "id": 1302, "properties": { "spacing": 8, "alignment": "leading", "frame": { "maxWidth": "infinity" } }, "children": [] }
             ]
           }

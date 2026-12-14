@@ -1,6 +1,7 @@
 # interp.models.load.sh - backgrounded catalog load for the model chooser. Queries the live
 # catalog (models.catalog.tsv x Hugging Face), curates it against this Mac's RAM into grouped
-# sections (Best Quality / Recommended / Faster), and builds one model CARD per curated row at
+# sections (translation: Best for This Mac / Fast / Other Models; text transform: Best Quality /
+# Recommended / Faster), and builds one model CARD per curated row at
 # runtime via omc_insert_element. Launched by interp.models.init and interp.models.refresh.
 #   args: <chooser_window_uuid> [cached]   (cached: paint the cache's cards and fetch nothing)
 # Not an OMC command - run directly via /bin/sh.
@@ -76,16 +77,20 @@ remove_cards() {
 # show a blank line until it moves again - accepted.)
 insert_cards() {   # $1 = curated file
     local tab=$(/usr/bin/printf '\t')
-    local row=0 seen_best=0 seen_rec=0 seen_fast=0
+    local row=0 seen_best=0 seen_box2=0 seen_box3=0
     local sec fam auth repo label size heavy desc
     local container base installed badge size_text disabled wstate card
     while IFS="$tab" read -r sec fam auth repo label size heavy desc; do
         [ -n "$sec" ] || continue
         row=$((row + 1))
-        case "$sec" in
-            best)        container=1102; seen_best=1 ;;
-            recommended) container=1202; seen_rec=1 ;;
-            faster)      container=1302; seen_fast=1 ;;
+        # The three section boxes take the kind's own section names (see interp_curate_models):
+        # translation best/fast/other, text transform best/recommended/faster. A row named for the
+        # other kind - a translation cache curated before the cross-family sections - is skipped
+        # (its row number still counts, so card ids stay aligned with curated_row).
+        case "${INTERP_KIND:-translate}:$sec" in
+            *:best)                                container=1102; seen_best=1 ;;
+            translate:fast|transform:recommended)  container=1202; seen_box2=1 ;;
+            translate:other|transform:faster)      container=1302; seen_box3=1 ;;
             *) continue ;;
         esac
 
@@ -93,6 +98,10 @@ insert_cards() {   # $1 = curated file
 
         installed=0
         model_installed_at "$MODELS_DIR/$repo" && installed=1
+        # A retired model's card is only for an installed copy (interp_retired_cards). A cached
+        # curation may still hold one deleted since (in Finder, or while offline); painting it
+        # would offer the retired model for download, so it is skipped (its row still counts).
+        [ "$installed" = 0 ] && [ "$sec" = other ] && interp_is_retired_repo "$repo" && continue
 
         badge=""
         if [ "$installed" = 1 ]; then
@@ -150,8 +159,8 @@ insert_cards() {   # $1 = curated file
     done < "$1"
 
     [ "$seen_best" = 1 ] && "$dialog" "$window_uuid" 1100 omc_show
-    [ "$seen_rec" = 1 ]  && "$dialog" "$window_uuid" 1200 omc_show
-    [ "$seen_fast" = 1 ] && "$dialog" "$window_uuid" 1300 omc_show
+    [ "$seen_box2" = 1 ] && "$dialog" "$window_uuid" 1200 omc_show
+    [ "$seen_box3" = 1 ] && "$dialog" "$window_uuid" 1300 omc_show
 
     # The download poller may have pushed a row's state before its card existed (always so in a
     # chooser that waited for Show Models): forget its sigs, so it re-pushes onto the new cards.
@@ -161,8 +170,15 @@ insert_cards() {   # $1 = curated file
 }
 
 # --- warm start: paint the previous load's curation immediately -------------
+# Only a curation made from THIS bundle's catalog and rules is painted: curated.stamp holds
+# interp_cache_stamp at the time of the last curation. A cache from an older app version may name
+# models the catalog has since dropped, or use another version's section names, so it waits for a
+# fresh load.
+catalog_stamp="$(interp_cache_stamp)"
+cached_stamp="$(/bin/cat "$CACHE_DIR/curated.stamp" 2>/dev/null)"
 warm=0
-if [ -s "$CACHE_DIR/curated.tsv" ] && [ ! -f "$marker/cards" ]; then
+if [ -s "$CACHE_DIR/curated.tsv" ] && [ ! -f "$marker/cards" ] \
+    && [ -n "$catalog_stamp" ] && [ "$cached_stamp" = "$catalog_stamp" ]; then
     insert_cards "$CACHE_DIR/curated.tsv"
     warm=1
     "$dialog" "$window_uuid" 910 "Checking for updates…"
@@ -218,6 +234,7 @@ else
     /bin/mv "$cur_tmp" "$CACHE_DIR/curated.tsv"
     insert_cards "$CACHE_DIR/curated.tsv"
 fi
+/usr/bin/printf '%s\n' "$catalog_stamp" > "$CACHE_DIR/curated.stamp"
 
 "$dialog" "$window_uuid" 910 ""
 spinner_done

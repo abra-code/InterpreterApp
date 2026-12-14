@@ -2,7 +2,7 @@
 ![Interpreter Icon](Icon/Interpreter-macOS-256x256@1x.png)
 
 
-On-device document and text translation for macOS. Interpreter is an OMC/ActionUI shell applet that drives bundled local inference engines - [`mlx-agent`](https://github.com/abra-code/mlx-agent) (MLX) for TranslateGemma and MiLMMT-46 models, and `llama.cpp` for GGUF models such as Hy-MT2 - behind a RAM-aware model chooser. All translation happens locally.
+On-device document and text translation for macOS. Interpreter is an OMC/ActionUI shell applet that drives bundled local inference engines - [`mlx-agent`](https://github.com/abra-code/mlx-agent) (MLX) for TranslateGemma and MiLMMT-46 models, and `llama.cpp` for GGUF models such as Hy-MT3 - behind a RAM-aware model chooser. All translation happens locally.
 
 Two modes:
 
@@ -107,4 +107,4 @@ The app is Apple Silicon only: the script thins every universal Mach-O in the bu
 ## Requirements
 
 - An Apple Silicon Mac (the app and its engines are arm64-only) running macOS 14.6 or later.
-- A downloaded translation model (the app offers a RAM-aware chooser on first run; models are curated per machine from the TranslateGemma, MiLMMT-46, and Hy-MT2 families).
+- A downloaded translation model. On first run the app offers a chooser picked for the Mac's memory: the most accurate model that runs well on it, a fast one, and the other models that fit, from the Hy-MT3, TranslateGemma and MiLMMT-46 families. An 8 GB Mac gets the small models (MiLMMT-46 4B is its best pick, Hy-MT3 1.8B its fast one); 16 GB runs Hy-MT3 7B, 24 GB a 2-bit Hy-MT3 30B, 32 GB the 4-bit 30B, and 64 GB or more the 8-bit 30B.

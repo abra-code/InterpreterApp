@@ -141,7 +141,7 @@ fi
 
 # --- install: move into place atomically, drop the license NOTICE beside it ----
 # Per-family license notice: the Gemma families carry the mandatory Gemma notice (only the
-# creator credit differs); Hy-MT2 is Apache 2.0 (attribution, no distribution terms to
+# creator credit differs); Hy-MT3 and Hy-MT2 are Apache 2.0 (attribution, no distribution terms to
 # reproduce beyond the license pointer). A new family must add its own case here; an
 # unrecognized family gets no notice rather than a WRONG one.
 if [ "$INTERP_KIND" = transform ]; then
@@ -181,9 +181,9 @@ This model ($(family_display_name "$family"), by $author) is distributed under t
 
 $build downloaded from the Hugging Face repository $repo.
 NOTICE
-    elif [ "$family" = hymt ]; then
+    elif [ "$family" = hymt3 ] || [ "$family" = hymt ]; then
         /bin/cat > "$dest/NOTICE.txt" <<NOTICE
-This model (Hy-MT2, by Tencent) is distributed under the Apache License, Version 2.0 - see apache.org/licenses/LICENSE-2.0
+This model ($(family_display_name "$family"), by Tencent) is distributed under the Apache License, Version 2.0 - see apache.org/licenses/LICENSE-2.0
 
 $build downloaded from the Hugging Face repository $repo.
 NOTICE
