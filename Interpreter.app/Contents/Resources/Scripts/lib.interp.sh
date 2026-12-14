@@ -572,7 +572,12 @@ detect_source_language() {   # $1 = spool, $2 = To code, $3 = plain-text file
     local _code=$(/usr/bin/grep -x -F -m 1 -e "$_raw" "$_spool/langcodes.all" 2>/dev/null)
     if [ -z "$_code" ]; then
         local _prim="${_raw%%-*}"
-        local _variants=$(/usr/bin/grep -e "^${_prim}\$" -e "^${_prim}-" "$_spool/langcodes.all" 2>/dev/null)
+        # Variants the selected model translates come first (its filtered langcodes): langid says
+        # plain "sr" for Serbian in either script, and Hy-MT3 offers only Serbian (Cyrillic) while
+        # the app lists Serbian (Latin) first. The full list is the fallback, so an unsupported
+        # language is still named in the refusal below.
+        local _variants=$(/usr/bin/grep -e "^${_prim}\$" -e "^${_prim}-" "$_spool/langcodes" 2>/dev/null)
+        [ -n "$_variants" ] || _variants=$(/usr/bin/grep -e "^${_prim}\$" -e "^${_prim}-" "$_spool/langcodes.all" 2>/dev/null)
         _code=$(/usr/bin/printf '%s\n' "$_variants" | /usr/bin/grep -v -x -F -e "$_to" | /usr/bin/head -1)
         [ -n "$_code" ] || _code=$(/usr/bin/printf '%s\n' "$_variants" | /usr/bin/head -1)
     fi
@@ -610,19 +615,30 @@ note_detected_language() {   # $1 = spool, $2 = detected code ("" = none)
 # this shell and $_opts survives it; sorting by the leading name field is safe because names
 # contain no tabs. When the selected model's family ships a language file
 # (languages.<family>.tsv), the options are FILTERED to the codes it lists, so the pickers only
-# ever offer what the model supports; a family without one (TranslateGemma, generic) gets the
-# full list. The family populated for is recorded in the spool (langfamily) so the poller can
-# re-populate when a model switch changes it.
+# ever offer what the model supports; a family without one (generic) gets the full list. The
+# family populated for is recorded in the spool (langfamily) so the poller can re-populate when a
+# model switch changes it.
 #
 # A parallel ordered langcodes file lets handlers map a picker index -> language code. Selections
 # persist as language CODES (FromLang/ToLang defaults keys) - an index would silently point at a
 # different language whenever the family list changes. Legacy FromIndex/ToIndex values (1-based
-# rows of the full sorted list, reproduced in langcodes.all) are migrated here, one-shot, by
-# writing the resolved code. A saved code absent from the current family's list falls back - From
+# rows of the 49-language list builds before 1.0 sorted, see legacy_index_code) are migrated here,
+# one-shot, by writing the resolved code. A saved code absent from the current family's list falls back - From
 # to Detect language, To to es (then row 1) - WITHOUT persisting the fallback: the picker sets below
 # are wrapped in a lang_quiet window that the change handlers honor, so switching to a family
 # that lacks the saved language masks the preference for the session instead of erasing it -
 # switching back restores it.
+# The language code at a legacy FromIndex/ToIndex row. Those builds offered 49 languages, sorted by
+# display name, and languages.translategemma.tsv lists exactly those 49: sorting its names the same
+# way reproduces the old rows, which the grown languages.tsv no longer does (new names sort in
+# among the old ones).
+legacy_index_code() {   # $1 = 1-based row
+    local _tab=$(/usr/bin/printf '\t')
+    /usr/bin/awk -F'\t' '/^[[:space:]]*#/ { next } $1 != "" && $2 != "" { print $2 "\t" $1 }' \
+        "$RESOURCES_DIR/languages.translategemma.tsv" 2>/dev/null | LC_ALL=C /usr/bin/sort -f \
+        | /usr/bin/sed -n "${1}p" | /usr/bin/cut -f2 -d "$_tab"
+}
+
 populate_language_pickers() {   # $1 = spool
     local _spool="$1"
     local _tab=$(/usr/bin/printf '\t')
@@ -634,19 +650,29 @@ populate_language_pickers() {   # $1 = spool
     local _name _code _legacy
     LC_ALL=C /usr/bin/sort -f "$RESOURCES_DIR/languages.tsv" > "$_sorted"
     /bin/rm -f "$_spool/langcodes" "$_spool/langcodes.all"
-    /usr/bin/printf '%s\n' "$DETECT_CODE" > "$_spool/fromcodes"
+    # 102 languages: nothing in the loop may start a process. The family's supported codes are read
+    # once as "|en|es|...|" and matched with case (a code counts when its row has a name, the same
+    # test family_prompt_lang_name makes), and the three code lists are collected in variables and
+    # written once - three /usr/bin/printf appends per row took about 1.5 s.
+    local _supported=""
+    [ -f "$_famfile" ] && _supported="|$(/usr/bin/awk -F'\t' '/^[[:space:]]*#/ { next } $1 != "" && $2 != "" { printf "%s|", $1 }' "$_famfile" 2>/dev/null)"
+    local _nl='
+'
+    local _all="" _codes=""
     while IFS="$_tab" read -r _name _code; do
         [ -n "$_name" ] || continue
         [ -n "$_code" ] || continue
-        /usr/bin/printf '%s\n' "$_code" >> "$_spool/langcodes.all"
+        _all="$_all$_code$_nl"
         if [ -f "$_famfile" ]; then
-            [ -n "$(family_prompt_lang_name "$_family" "$_code")" ] || continue
+            case "$_supported" in *"|$_code|"*) ;; *) continue ;; esac
         fi
         if [ "$_first" = 1 ]; then _first=0; else _opts="$_opts,"; fi
         _opts="$_opts\"$_name\""
-        /usr/bin/printf '%s\n' "$_code" >> "$_spool/langcodes"
-        /usr/bin/printf '%s\n' "$_code" >> "$_spool/fromcodes"
+        _codes="$_codes$_code$_nl"
     done < "$_sorted"
+    /usr/bin/printf '%s' "$_all" > "$_spool/langcodes.all"
+    /usr/bin/printf '%s' "$_codes" > "$_spool/langcodes"
+    /usr/bin/printf '%s\n%s' "$DETECT_CODE" "$_codes" > "$_spool/fromcodes"
     _opts="$_opts]"
     /usr/bin/printf '%s' "$_family" > "$_spool/langfamily"
 
@@ -660,12 +686,12 @@ populate_language_pickers() {   # $1 = spool
     local _to_code=$("$defaults_tool" read "$BUNDLE_ID" ToLang 2>/dev/null)
     if [ -z "$_from_code" ]; then
         _legacy=$("$defaults_tool" read "$BUNDLE_ID" FromIndex 2>/dev/null)
-        case "$_legacy" in ''|*[!0-9]*) ;; *) _from_code=$(/usr/bin/sed -n "${_legacy}p" "$_spool/langcodes.all") ;; esac
+        case "$_legacy" in ''|*[!0-9]*) ;; *) _from_code=$(legacy_index_code "$_legacy") ;; esac
         [ -n "$_from_code" ] && "$defaults_tool" write "$BUNDLE_ID" FromLang "$_from_code"
     fi
     if [ -z "$_to_code" ]; then
         _legacy=$("$defaults_tool" read "$BUNDLE_ID" ToIndex 2>/dev/null)
-        case "$_legacy" in ''|*[!0-9]*) ;; *) _to_code=$(/usr/bin/sed -n "${_legacy}p" "$_spool/langcodes.all") ;; esac
+        case "$_legacy" in ''|*[!0-9]*) ;; *) _to_code=$(legacy_index_code "$_legacy") ;; esac
         [ -n "$_to_code" ] && "$defaults_tool" write "$BUNDLE_ID" ToLang "$_to_code"
     fi
 

@@ -100,9 +100,9 @@ section "an answer that cannot be used is refused with a reason"
 open_text_window "$tg"
 fake_answer langid 1 ''
 check "no confident answer" "1|Could not tell which language this is. Choose it under From." "$(detect es)"
-fake_answer langid 0 'kk'
+fake_answer langid 0 'xh'
 check "a language the app does not list" \
-    "1|This text looks like a language Interpreter does not translate (kk). Choose it under From." \
+    "1|This text looks like a language Interpreter does not translate (xh). Choose it under From." \
     "$(detect es)"
 fake_answer langid 0 'es'
 check "the To language already" "1|This text is already in Spanish. Choose another To language." \
@@ -110,7 +110,7 @@ check "the To language already" "1|This text is already in Spanish. Choose anoth
 fake_answer langid 0 'pt'
 check "a language with no other variant to fall back to" \
     "1|This text is already in Portuguese (Brazil). Choose another To language." \
-    "$(/usr/bin/grep -v -x pt-PT "$(spool_dir)/langcodes.all" > "$OMCTEST_WORK/l.tmp"; /bin/mv "$OMCTEST_WORK/l.tmp" "$(spool_dir)/langcodes.all"; detect pt-BR)"
+    "$(for f in langcodes langcodes.all; do /usr/bin/grep -v -x pt-PT "$(spool_dir)/$f" > "$OMCTEST_WORK/l.tmp"; /bin/mv "$OMCTEST_WORK/l.tmp" "$(spool_dir)/$f"; done; detect pt-BR)"
 check "a missing langid is named as such, not blamed on the text" \
     "1|Language detection is missing from this copy of Interpreter. Choose the language under From." \
     "$(INTERP_LANGID_BIN="$OMCTEST_WORK/no-such-langid"; export INTERP_LANGID_BIN; detect es)"
@@ -119,6 +119,18 @@ open_text_window "$hy"
 fake_answer langid 0 'af'
 check "a language the selected model does not translate" \
     "1|This text is in Afrikaans, which the selected model does not translate." "$(detect es)"
+
+section "a language listed in two scripts resolves to the one the model offers"
+# langid says plain "sr" for Serbian in either script. The app lists Serbian
+# (Latin) before Serbian (Cyrillic); Hy-MT3 offers only the Cyrillic one (it
+# writes Serbian in Cyrillic), TranslateGemma only the Latin one.
+hy3="$(make_gguf_model hy-mt3-7b-8bit)"
+open_text_window "$hy3"
+fake_answer langid 0 'sr'
+check "under Hy-MT3, Serbian (Cyrillic)" "0|sr-Cyrl" "$(detect en)"
+open_text_window "$tg"
+fake_answer langid 0 'sr'
+check "under TranslateGemma, Serbian (Latin)" "0|sr-Latn" "$(detect en)"
 
 section "Translate with Detect language translates from the detected language"
 open_text_window "$tg"

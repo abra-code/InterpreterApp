@@ -33,6 +33,7 @@ Slovak	sk
 Bulgarian	bg
 Croatian	hr
 Serbian (Latin)	sr-Latn
+Serbian (Cyrillic)	sr-Cyrl
 Catalan	ca
 Persian	fa
 Tamil	ta
@@ -47,3 +48,55 @@ Lithuanian	lt
 Slovenian	sl
 Icelandic	is
 Irish	ga
+Albanian	sq
+Amharic	am
+Armenian	hy
+Assamese	as
+Azerbaijani	az
+Bashkir	ba
+Basque	eu
+Belarusian	be
+Burmese	my
+Cantonese	yue
+Cebuano	ceb
+Esperanto	eo
+Filipino	fil
+Galician	gl
+Georgian	ka
+Gujarati	gu
+Haitian Creole	ht
+Javanese	jv
+Kannada	kn
+Kazakh	kk
+Khmer	km
+Kurdish (Kurmanji)	ku
+Kurdish (Sorani)	ckb
+Kyrgyz	ky
+Lao	lo
+Luxembourgish	lb
+Macedonian	mk
+Malagasy	mg
+Malayalam	ml
+Maltese	mt
+Marathi	mr
+Mongolian	mn
+Nepali	ne
+Norwegian Nynorsk	nn
+Odia	or
+Pashto	ps
+Punjabi	pa
+Sanskrit	sa
+Scottish Gaelic	gd
+Sindhi	sd
+Sinhala	si
+Somali	so
+Sundanese	su
+Tajik	tg
+Tatar	tt
+Tibetan	bo
+Turkmen	tk
+Uyghur	ug
+Uzbek	uz
+Waray	war
+Welsh	cy
+Yiddish	yi

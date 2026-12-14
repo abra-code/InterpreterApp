@@ -120,8 +120,8 @@ printf '{ "id": "z", "name": "Tagged", "family": "humanizer", "languages": ["en"
 fake_answer langid 0 'zh'
 check "a listed zh-Hant takes Chinese text, which langid calls zh" "" \
     "$(interp_tcall transform_language_refusal "$tagged" "$txt")"
-fake_answer langid 0 'kk'
-check "a language the app does not list is named by its code" "One works on English text, and this looks like kk." \
+fake_answer langid 0 'xh'
+check "a language the app does not list is named by its code" "One works on English text, and this looks like xh." \
     "$(interp_tcall transform_language_refusal "$one" "$txt")"
 check "a missing langid refuses nothing" "0" \
     "$(INTERP_LANGID_BIN="$OMCTEST_WORK/no-such-langid"; export INTERP_LANGID_BIN; interp_tcall transform_language_refusal "$one" "$txt" >/dev/null; echo $?)"

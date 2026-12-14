@@ -80,7 +80,7 @@ reset_document
 make_mlx_model "translategemma-12b-4bit" >/dev/null
 omc_control_defaults interpreter.window
 omc_run interp.window.init
-# TranslateGemma ships no languages.<family>.tsv, so it gets the full list.
+# At init no model is known yet (see below), so the pickers offer the full list.
 check "every shipped language is offered" \
     "$(/usr/bin/grep -c '' "$APP_RESOURCES/languages.tsv")" \
     "$(langcodes | /usr/bin/grep -c '')"

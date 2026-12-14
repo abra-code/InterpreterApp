@@ -48,8 +48,11 @@ mm="$(make_mlx_model milmmt-46-12b-4bit)"
 hy="$(make_gguf_model hy-mt2-7b-q4)"
 
 prepare_for_model "$tg"
-# TranslateGemma ships no languages.translategemma.tsv, so it gets everything.
-check "TranslateGemma offers the full list" "$total" "$(langcodes | /usr/bin/grep -c '')"
+# TranslateGemma keeps the 49 languages it offered before the list grew to
+# Hy-MT3's; its file only filters the pickers (it is prompted by code).
+tg_rows="$(/usr/bin/grep -vc '^[[:space:]]*#' "$APP_RESOURCES/languages.translategemma.tsv")"
+check "TranslateGemma offers its own list" "$tg_rows" "$(langcodes | /usr/bin/grep -c '')"
+check "which is the 49 it was tested on" "49" "$tg_rows"
 check "recorded as its family" "translategemma" "$(langfamily)"
 
 prepare_for_model "$mm"
@@ -76,9 +79,36 @@ prepare_for_model "$hy3"
 hymt3_rows="$(/usr/bin/grep -vc '^[[:space:]]*#' "$APP_RESOURCES/languages.hymt3.tsv")"
 check "recorded as its own family, not Hy-MT2's" "hymt3" "$(langfamily)"
 check "it offers every row of its file" "$hymt3_rows" "$(langcodes | /usr/bin/grep -c '')"
-check "and its file names every app language" "$total" "$hymt3_rows"
+# Every app language but Serbian (Latin): Hy-MT3 writes Serbian in Cyrillic, so
+# it offers Serbian (Cyrillic) instead (see the header of languages.hymt3.tsv).
+check "and its file names every app language but one" "$((total - 1))" "$hymt3_rows"
+check "the one being Serbian (Latin)" "" "$(interp_call lang_code_index "$(spool_dir)" sr-Latn)"
 check "so Afrikaans, which Hy-MT2 lacks, is offered" "yes" \
     "$([ -n "$(interp_call lang_code_index "$(spool_dir)" af)" ] && echo yes || echo no)"
+check "and so is Georgian, which only Hy-MT3 translates" "yes" \
+    "$([ -n "$(interp_call lang_code_index "$(spool_dir)" ka)" ] && echo yes || echo no)"
+# Its table has 102 languages, of which 100 are offered: Arabic-script Kazakh and
+# traditional Mongolian came out in Cyrillic. Portuguese is listed twice.
+check "its file names 100 of its 102 languages" "100" \
+    "$(/usr/bin/grep -v '^[[:space:]]*#' "$APP_RESOURCES/languages.hymt3.tsv" | /usr/bin/cut -f2 | /usr/bin/sort -u | /usr/bin/grep -c .)"
+prepare_for_model "$tg"
+check "TranslateGemma does not offer Georgian" "" "$(interp_call lang_code_index "$(spool_dir)" ka)"
+prepare_for_model "$mm"
+check "nor does MiLMMT-46" "" "$(interp_call lang_code_index "$(spool_dir)" ka)"
+check "which does offer Azerbaijani, on its model card" "yes" \
+    "$([ -n "$(interp_call lang_code_index "$(spool_dir)" az)" ] && echo yes || echo no)"
+
+section "the grown language list is consistent"
+check "every app code appears once" "" \
+    "$(/usr/bin/cut -f2 "$APP_RESOURCES/languages.tsv" | /usr/bin/sort | /usr/bin/uniq -d)"
+check "every family file names only app codes" "" \
+    "$(for fam in hymt3 hymt milmmt translategemma; do
+         /usr/bin/awk -F'\t' -v f="$fam" 'NR == FNR { app[$2] = 1; next } /^[[:space:]]*#/ || !NF { next } !($1 in app) { print f ": " $1 }' \
+             "$APP_RESOURCES/languages.tsv" "$APP_RESOURCES/languages.$fam.tsv"
+       done)"
+check "and every row has a code and a name" "" \
+    "$(/usr/bin/awk -F'\t' '/^[[:space:]]*#/ || !NF { next } NF != 2 || $1 == "" || $2 == "" { print FILENAME ": " $0 }' \
+        "$APP_RESOURCES"/languages*.tsv)"
 
 section "a language the family does not support is absent from its list"
 prepare_for_model "$hy"
@@ -124,13 +154,17 @@ check "switching back restores the saved language" "af" \
 section "a legacy index preference is migrated to a code, once"
 reset_document
 /bin/mkdir -p "$(spool_dir)"
-# Older builds stored FromIndex/ToIndex: 1-based rows of the full sorted list,
-# which is exactly what langcodes.all reproduces.
+# Older builds stored FromIndex/ToIndex: 1-based rows of their 49-language list
+# sorted by name, where row 3 was Bengali and row 5 Catalan. The grown list puts
+# Albanian and Amharic among the first rows, so the old rows must not be read
+# from it (langcodes.all).
 pref_set FromIndex 3
 pref_set ToIndex 5
 interp_call populate_language_pickers "$(spool_dir)" >/dev/null 2>&1
-expected_from="$(langcodes_all | /usr/bin/sed -n 3p)"
-expected_to="$(langcodes_all | /usr/bin/sed -n 5p)"
+expected_from=bn
+expected_to=ca
+check "the grown list has other languages at those rows" "yes" \
+    "$([ "$(langcodes_all | /usr/bin/sed -n 3p)" != bn ] && echo yes || echo no)"
 check "the From index became a code" "$expected_from" "$(pref FromLang)"
 check "and the To index too"         "$expected_to"   "$(pref ToLang)"
 check "the codes are real languages"  "yes" \
@@ -181,7 +215,7 @@ check "MiLMMT is more specific about it"    "Chinese (Simplified)" \
 check "an unsupported code has no name"     "" \
     "$(interp_call family_prompt_lang_name hymt af)"
 check "and neither does a family with no file" "" \
-    "$(interp_call family_prompt_lang_name translategemma en)"
+    "$(interp_call family_prompt_lang_name generic en)"
 # Hy-MT3's table uses the same names as Hy-MT2's for the languages they share,
 # and plain "Norwegian" for Bokmal.
 check "Hy-MT3 calls zh-Hans plain Chinese"  "Chinese" \
@@ -247,11 +281,13 @@ check_absent "and nothing was published" "$(spool_dir)/job.next.json"
 check "the source text was consumed rather than left in the pipe" "no" \
     "$([ -f "$(spool_dir)/source.1.txt" ] && echo yes || echo no)"
 
-section "a code-based family accepts a pair no name file covers"
+section "a code-based family is not refused for a code its list lacks"
 prepare_for_model "$tg"
+# TranslateGemma's file only filters its pickers: a job is never refused for a
+# code (a saved To language, say) because it sends codes, not names.
 check "publishing succeeds" "yes" \
-    "$(printf 'Hello' | interp_call publish_translation_job "$(spool_dir)" en af >/dev/null 2>&1 && echo yes || echo no)"
-check "and the codes went through verbatim" "yes" "$(job_says '"target_lang_code":"af"')"
+    "$(printf 'Hello' | interp_call publish_translation_job "$(spool_dir)" en ka >/dev/null 2>&1 && echo yes || echo no)"
+check "and the codes went through verbatim" "yes" "$(job_says '"target_lang_code":"ka"')"
 
 section "an unknown model family is treated as TranslateGemma-shaped"
 generic="$(make_mlx_model some-other-model-4b)"

@@ -6,7 +6,7 @@ On-device document and text translation for macOS. Interpreter is an OMC/ActionU
 
 Two modes:
 
-- Text window: type or paste text, pick From/To languages, translate.
+- Text window: type or paste text, pick From/To languages, translate. The pickers offer the languages the selected model supports: 100 for Hy-MT3 (Georgian, Armenian, Amharic and Tibetan among them), 46 for MiLMMT-46 and 48 for TranslateGemma, counting Portuguese once.
 - Document window: pick/drop a document; Interpreter converts it to plain text, translates it, and writes a `<name>-<language>.txt` next to the original (`report.txt` translated into Polish becomes `report-pl.txt`), so several target languages leave several files.
 
 The From picker starts with "Detect language" (the default on a first launch): Interpreter names the source language from the text itself, on-device, and the status line says what it found ("Translating from Polish"). Text it cannot place with confidence - a single word such as "Hello" - or text already in the To language is not translated; the status line says why, and choosing the From language yourself always works.
@@ -22,6 +22,8 @@ Everything the app does to your text and documents runs on this Mac:
 - OCR of scanned PDFs: Apple's Vision framework, which recognizes text entirely on-device - verifiable by running the extraction under a network-denying sandbox (`sandbox-exec -p '(version 1)(allow default)(deny network*)' ...`), where it works unchanged.
 
 One disclaimer on OCR: Vision's per-language recognizer models are macOS assets. Common languages ship with the OS, but the first use of a less common recognition language on a fresh system may trigger a one-time asset download from Apple - a model coming down, never your document going up. Offline with missing assets, that page's hinted recognition fails and Interpreter retries the page with the recognizers already on the machine (auto-detect).
+
+OCR also covers fewer languages than translation. Vision recognizes 33 language variants - English and the major Western European languages, Turkish, Czech, Polish, Romanian, Danish, Norwegian, Swedish and Finnish, Russian and Ukrainian, Chinese, Japanese, Korean, Arabic, Thai, Vietnamese, Hindi and Marathi - so a scanned page in a script it lacks (Georgian, Armenian, Greek, Hebrew and others) yields no text. Documents with a real text layer - typed text, Word files, most PDFs - translate in every language the selected model supports.
 
 ## Supported document types
 

@@ -4,6 +4,12 @@
 # plain "Chinese" is the table's name for Simplified Chinese, and "Norwegian" for Bokmal. Both
 # Portuguese variants map to the table's single "Portuguese". A code absent here is not offered
 # in the pickers for this family and a job naming it is refused (see family_prompt_lang_name).
+# The prompt name alone decides the script of the output, and three of the table's names did not
+# give the script they name (December 2026, Hy-MT3 30B-A3B, 7B and 1.8B): "Serbian" writes
+# Cyrillic, so Serbian is offered as sr-Cyrl and not as sr-Latn ("Latin Serbian" worked on the
+# 30B only); "Arabic Kazakh" and "Traditional Mongolian" wrote Cyrillic, so only the Cyrillic
+# Kazakh (kk) and Mongolian (mn) are offered. 100 of the 102 languages are listed. As a SOURCE,
+# text in any script works: the prompt names only the target.
 en	English
 es	Spanish
 zh-Hans	Chinese
@@ -38,7 +44,7 @@ ro	Romanian
 sk	Slovak
 bg	Bulgarian
 hr	Croatian
-sr-Latn	Serbian
+sr-Cyrl	Serbian
 ca	Catalan
 fa	Persian
 ta	Tamil
@@ -53,3 +59,55 @@ lt	Lithuanian
 sl	Slovenian
 is	Icelandic
 ga	Irish
+sq	Albanian
+am	Amharic
+hy	Armenian
+as	Assamese
+az	Azerbaijani
+ba	Bashkir
+eu	Basque
+be	Belarusian
+my	Burmese
+yue	Cantonese
+ceb	Cebuano
+eo	Esperanto
+fil	Filipino
+gl	Galician
+ka	Georgian
+gu	Gujarati
+ht	Haitian Creole
+jv	Javanese
+kn	Kannada
+kk	Cyrillic Kazakh
+km	Khmer
+ku	Kurdish
+ckb	Central Kurdish
+ky	Kyrgyz
+lo	Lao
+lb	Luxembourgish
+mk	Macedonian
+mg	Malagasy
+ml	Malayalam
+mt	Maltese
+mr	Marathi
+mn	Cyrillic Mongolian
+ne	Nepali
+nn	Norwegian Nynorsk
+or	Odia
+ps	Pashto
+pa	Punjabi
+sa	Sanskrit
+gd	Scottish Gaelic
+sd	Sindhi
+si	Sinhala
+so	Somali
+su	Sundanese
+tg	Tajik
+tt	Tatar
+bo	Tibetan
+tk	Turkmen
+ug	Uyghur
+uz	Uzbek
+war	Waray
+cy	Welsh
+yi	Yiddish

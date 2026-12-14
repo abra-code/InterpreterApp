@@ -1,0 +1,53 @@
+# languages.translategemma.tsv - the app languages offered for TranslateGemma: the 49 it
+# offered before the list grew to Hy-MT3's 102, the set its quality batteries covered.
+# TranslateGemma is prompted by language CODE, so column 2 (display name) is not sent to
+# the model; the file only filters the pickers. A code absent here is not offered.
+en	English
+es	Spanish
+zh-Hans	Chinese (Simplified)
+zh-Hant	Chinese (Traditional)
+fr	French
+de	German
+ja	Japanese
+ko	Korean
+it	Italian
+ru	Russian
+pt-BR	Portuguese (Brazil)
+pt-PT	Portuguese (Portugal)
+ar	Arabic
+hi	Hindi
+bn	Bengali
+nl	Dutch
+pl	Polish
+tr	Turkish
+uk	Ukrainian
+vi	Vietnamese
+th	Thai
+id	Indonesian
+sv	Swedish
+da	Danish
+nb	Norwegian Bokmal
+fi	Finnish
+cs	Czech
+el	Greek
+he	Hebrew
+hu	Hungarian
+ro	Romanian
+sk	Slovak
+bg	Bulgarian
+hr	Croatian
+sr-Latn	Serbian (Latin)
+ca	Catalan
+fa	Persian
+ta	Tamil
+te	Telugu
+ur	Urdu
+ms	Malay
+sw	Swahili
+af	Afrikaans
+et	Estonian
+lv	Latvian
+lt	Lithuanian
+sl	Slovenian
+is	Icelandic
+ga	Irish

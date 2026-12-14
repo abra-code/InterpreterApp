@@ -2,8 +2,9 @@
 # with the EXACT English language name its translation prompt expects (per the model card).
 # Column 1 = code (must match languages.tsv), column 2 = prompt name. Note the prompt names
 # that differ from the display names: both Portuguese variants prompt as plain "Portuguese"
-# and Norwegian Bokmal prompts as "Norwegian". App languages MiLMMT does NOT cover (omitted
-# here): uk, sr-Latn, te, sw, af, et, lv, lt, is, ga.
+# and Norwegian Bokmal prompts as "Norwegian". Of the 49 languages TranslateGemma offers, MiLMMT
+# does NOT cover (omitted here): uk, sr-Latn, te, sw, af, et, lv, lt, is, ga; the 8 rows at the
+# end are the further model-card languages the app lists.
 en	English
 es	Spanish
 zh-Hans	Chinese (Simplified)
@@ -43,3 +44,11 @@ ta	Tamil
 ur	Urdu
 ms	Malay
 sl	Slovenian
+az	Azerbaijani
+kk	Kazakh
+km	Khmer
+lo	Lao
+my	Burmese
+fil	Tagalog
+uz	Uzbek
+yue	Cantonese
