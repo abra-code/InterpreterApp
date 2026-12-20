@@ -601,7 +601,7 @@ if [ -n "$(/usr/bin/find "$LLAMA_DIR" ! -type d ! -name LICENSE -print -quit 2>/
 fi
 
 # ── 2e. Thin every Mach-O to $ARCH ────────────────────────────────────────
-# Interpreter.app ships Apple-Silicon-only. The OMC executable and Abracode.framework pieces
+# Interpreter.app ships Apple-Silicon-only. The app executable and Command.framework pieces
 # arrive UNIVERSAL from the AppletBuilder template, so any fat binary anywhere in the bundle
 # is thinned to $ARCH here, before signing. In-place replacement via cat keeps the file's
 # inode and permissions; already-thin files are untouched, so re-runs are no-ops, and a
