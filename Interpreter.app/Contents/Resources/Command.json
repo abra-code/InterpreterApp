@@ -4,7 +4,7 @@
       "NAME": "Interpreter",
       "ACTIVATION_MODE": "act_always",
       "EXECUTION_MODE": "exe_script_file",
-      "REQUIRED_OMC_VERSION": "5.1",
+      "REQUIRED_OMC_VERSION": "6.0",
       "REQUIRED_MAC_OS_MIN_VERSION": "14.6"
     },
     {
@@ -88,7 +88,9 @@
       },
       "SAVE_AS_DIALOG": {
         "MESSAGE": "Save the translation as",
-        "ALLOWED_CONTENT_TYPES": ["public.plain-text"]
+        "ALLOWED_CONTENT_TYPES": [
+          "public.plain-text"
+        ]
       }
     },
     {
