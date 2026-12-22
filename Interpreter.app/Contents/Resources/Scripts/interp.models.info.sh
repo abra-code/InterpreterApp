@@ -54,7 +54,15 @@ case "$gf" in */*) hf_name="${gf%%/*}" ;; esac
 url="https://huggingface.co/$author/$hf_name"
 
 dest="$MODELS_DIR/$repo"
-if model_installed_at "$dest"; then
+shared="$(shared_model_path "$dest")"
+if [ -n "$shared" ]; then
+    loc="**Found in $(shared_source_phrase "$dest"):** $shared
+
+Interpreter uses it from there and never deletes it, because other apps use it too."
+    case "$(model_install_state "$author" "$repo")" in
+        shared-no-drafter) loc="$loc Its DFlash drafter is not beside it; Download adds the drafter to Interpreter's own folder." ;;
+    esac
+elif model_installed_at "$dest"; then
     loc="**Installed at:** $dest"
 else
     loc="**Will download to:** $dest (about $(bytes_to_gb "$size"))"

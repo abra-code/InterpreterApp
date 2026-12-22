@@ -50,6 +50,13 @@ drafter_repo=""; drafter_file=""
 case "$drafter_cell" in
     ?*/?*) drafter_repo="$author/${drafter_cell%%/*}"; drafter_file="${drafter_cell#*/}" ;;
 esac
+# A model another app downloaded (lib.interp.sh) without the drafter its row names gets the
+# drafter alone, into its folder's drafter/; the model stays where it is.
+drafter_only=no
+if [ "$engine" = gguf ] && [ -n "$drafter_file" ] && model_is_shared "$dest"; then
+    have_drafter="$(gguf_drafter_in "$dest")"
+    [ -z "$have_drafter" ] && drafter_only=yes
+fi
 
 set_state() { /usr/bin/printf '%s' "$1" > "$work/state.tmp" && /bin/mv "$work/state.tmp" "$work/state"; }
 set_err()   { /usr/bin/printf '%s' "$1" > "$work/message"; /bin/rm -f "$work/worker.pid"; set_state error; exit 0; }
@@ -112,14 +119,19 @@ if [ "$engine" = gguf ]; then
             [ "$drafter_gone" = yes ] && set_err "This model's DFlash drafter, the small companion file that makes it generate faster, is no longer on Hugging Face where Interpreter expects it. The model can be downloaded again after an Interpreter update."
             set_err "Could not read the model file list. Click Download to retry."
         fi
-        /usr/bin/printf '%s\n' "$drafter_line" >> "$work/files.one"
+        if [ "$drafter_only" = yes ]; then
+            /usr/bin/printf '%s\n' "$drafter_line" > "$work/files.one"
+        else
+            /usr/bin/printf '%s\n' "$drafter_line" >> "$work/files.one"
+        fi
     fi
     /bin/mv "$work/files.one" "$work/files.tsv"
 fi
 
 [ -s "$work/files.tsv" ] || set_err "Could not read the model file list. Click Download to retry."
-# The model file itself must be there too (the drafter alone is not an install).
-if [ "$engine" = gguf ]; then
+# The model file itself must be there too (the drafter alone is not an install, except beside a
+# shared model).
+if [ "$engine" = gguf ] && [ "$drafter_only" = no ]; then
     model_listed=$(/usr/bin/awk -F"$tab" -v f="$gguf_file" '$1==f { print "yes"; exit }' "$work/files.tsv")
     [ "$model_listed" = yes ] || set_err "Could not read the model file list. Click Download to retry."
 fi
@@ -172,6 +184,21 @@ done < "$work/files.tsv"
 trap - TERM INT
 
 [ "$rc" != 0 ] && set_err "Download interrupted. Click Download to resume."
+
+# The drafter alone for a shared model: move it into the model folder's drafter/ and finish. The
+# folder holds the shared-model record, which stays.
+if [ "$drafter_only" = yes ]; then
+    set_state installing
+    drafter_name="$(/usr/bin/basename "$drafter_file")"
+    /bin/mkdir -p "$dest/drafter"
+    /bin/mv "$staging/drafter/$drafter_name" "$dest/drafter/$drafter_name"
+    mv_rc=$?
+    [ "$mv_rc" -eq 0 ] || set_err "Could not save the drafter. Click Download to retry."
+    /bin/rm -rf "$staging"
+    /bin/rm -f "$work/worker.pid"
+    set_state done
+    exit 0
+fi
 
 # A gguf file that sits in a repo subfolder (gohumanize ships gguf/<file>.gguf) lands in the same
 # subfolder of staging; installs are recognized by a .gguf at the top of the model dir, so move it

@@ -22,8 +22,11 @@ $line
 EOF
 [ -n "$repo" ] && [ -n "$author" ] || exit 0
 
-# Already installed (a stale window, or a race): nothing to do. Either engine counts.
-if model_installed_at "$MODELS_DIR/$repo"; then
+# Already installed (a stale window, or a race): nothing to do. Either engine counts, and so does
+# another app's copy (lib.interp.sh) - unless it lacks the DFlash drafter its row names: then the
+# worker downloads the drafter alone.
+install_state="$(model_install_state "$author" "$repo")"
+if [ "$install_state" != none ] && [ "$install_state" != shared-no-drafter ]; then
     "$dialog" "$window_uuid" "$badge_id" "Installed"
     "$dialog" "$window_uuid" "$btn_id" omc_disable
     exit 0
@@ -54,6 +57,10 @@ esac
 
 # Disk preflight against the Models volume (need the download plus ~10% slack for the atomic
 # move into place). `size` is the catalog's reported total; the worker re-checks precisely.
+# A shared model's Download fetches its drafter alone, so only the drafter needs the room.
+if [ "$install_state" = shared-no-drafter ]; then
+    size="$(/usr/bin/awk -F"$tab" -v n="$repo" '$3 == n { print $8; exit }' "$CACHE_DIR/catalog.tsv" 2>/dev/null)"
+fi
 case "$size" in ''|*[!0-9]*) size=0 ;; esac
 free=$(disk_free_bytes "$MODELS_DIR")
 case "$free" in ''|*[!0-9]*) free=0 ;; esac

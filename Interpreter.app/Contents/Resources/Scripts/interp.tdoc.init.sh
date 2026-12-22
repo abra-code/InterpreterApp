@@ -12,6 +12,9 @@ pb_set "$PB_TDOC_INPUT" ""      # consume the handoff so a later open cannot reu
 
 spool=$(spool_dir_for "$window_uuid")
 /bin/mkdir -p "$spool" "$TRANSFORMS_DIR"
+# Catalog models other apps downloaded count as installed (lib.interp.models.sh).
+source "$OMC_APP_BUNDLE_PATH/Contents/Resources/Scripts/lib.interp.models.sh"
+( interp_apply_kind transform; interp_find_shared_models )
 # Written before the picker is filled: apply_preset reads it to know the output follows the preset.
 /usr/bin/printf 'transform-doc' > "$spool/mode"
 

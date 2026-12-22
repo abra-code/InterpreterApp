@@ -1,4 +1,5 @@
-# interp.models.reveal - an installed card's folder icon: show the model directory in Finder.
+# interp.models.reveal - an installed card's folder icon: show the model directory in Finder, or
+# for a model another app downloaded (lib.interp.sh), the model file or folder where it is.
 
 source "$OMC_APP_BUNDLE_PATH/Contents/Resources/Scripts/lib.interp.sh"
 source "$OMC_APP_BUNDLE_PATH/Contents/Resources/Scripts/lib.interp.models.sh"
@@ -15,6 +16,11 @@ repo=$(/usr/bin/printf '%s' "$line" | /usr/bin/cut -f4)
 [ -n "$repo" ] || exit 0
 
 dest="$MODELS_DIR/$repo"
-[ -d "$dest" ] && "$open_tool" -R "$dest"
+shared="$(shared_model_path "$dest")"
+if [ -n "$shared" ]; then
+    "$open_tool" -R "$shared"
+elif [ -d "$dest" ]; then
+    "$open_tool" -R "$dest"
+fi
 
 exit 0

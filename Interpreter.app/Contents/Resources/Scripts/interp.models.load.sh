@@ -49,7 +49,7 @@ render_sig() {   # $1 = curated file
     while IFS="$_tab" read -r _sec _fam _auth _repo _rest; do
         [ -n "$_repo" ] || continue
         /usr/bin/printf '%s|%s|%s\n' "$_repo" \
-            "$(model_installed_at "$MODELS_DIR/$_repo" && echo 1 || echo 0)" \
+            "$(model_install_state "$_auth" "$_repo")" \
             "$(/bin/cat "$DOWNLOADS_DIR/$_repo/state" 2>/dev/null)"
     done < "$1"
 }
@@ -79,7 +79,8 @@ insert_cards() {   # $1 = curated file
     local tab=$(/usr/bin/printf '\t')
     local row=0 seen_best=0 seen_box2=0 seen_box3=0
     local sec fam auth repo label size heavy desc
-    local container base installed badge size_text disabled wstate card
+    local container base installed state badge size_text disabled wstate card del_disabled del_help
+    local source_phrase="" drafter_bytes=""
     while IFS="$tab" read -r sec fam auth repo label size heavy desc; do
         [ -n "$sec" ] || continue
         row=$((row + 1))
@@ -96,8 +97,12 @@ insert_cards() {   # $1 = curated file
 
         base=$(interp_card_base_id "$row")
 
+        # own: Interpreter's download; shared: another app's copy, used where it is (lib.interp.sh);
+        # shared-no-drafter: such a copy without the DFlash drafter its row names, so the card
+        # keeps its Download button, which fetches the drafter alone.
+        state="$(model_install_state "$auth" "$repo")"
         installed=0
-        model_installed_at "$MODELS_DIR/$repo" && installed=1
+        [ "$state" = none ] || installed=1
         # A retired model's card is only for an installed copy (interp_retired_cards). A cached
         # curation may still hold one deleted since (in Finder, or while offline); painting it
         # would offer the retired model for download, so it is skipped (its row still counts).
@@ -119,12 +124,25 @@ insert_cards() {   # $1 = curated file
         # and MUST stay free of double quotes and backslashes - models.catalog.tsv authors, keep
         # it that way.
         size_text="$label - $(bytes_to_gb "$size")"
+        del_disabled=false
+        del_help="Delete this model from disk"
+        case "$state" in
+            shared|shared-no-drafter)
+                source_phrase="$(shared_source_phrase "$MODELS_DIR/$repo")"
+                size_text="$label - in $source_phrase, used from there"
+                del_disabled=true
+                del_help="Shared with other apps in $source_phrase. Delete it from the app that downloaded it." ;;
+        esac
+        if [ "$state" = shared-no-drafter ]; then
+            drafter_bytes="$(/usr/bin/awk -F'\t' -v n="$repo" '$3 == n { print $8; exit }' "$CACHE_DIR/catalog.tsv" 2>/dev/null)"
+            size_text="$label - in $source_phrase, without its DFlash drafter. Download adds the drafter ($(bytes_to_gb "$drafter_bytes"))."
+        fi
         disabled=false
         dl_hidden=false; icons_hidden=true
         wstate=$(/bin/cat "$DOWNLOADS_DIR/$repo/state" 2>/dev/null)
         case "$wstate" in
             preparing|downloading|installing) size_text=""; disabled=true ;;
-            *) [ "$installed" = 1 ] && { dl_hidden=true; icons_hidden=false; } ;;
+            *) [ "$installed" = 1 ] && [ "$state" != shared-no-drafter ] && { dl_hidden=true; icons_hidden=false; } ;;
         esac
 
         # Render the card from the TEMPLATE (Resources/model.card.template.json - readable,
@@ -152,6 +170,8 @@ insert_cards() {   # $1 = curated file
             -e "s|__DL_DISABLED__|$disabled|" \
             -e "s|__DL_HIDDEN__|$dl_hidden|" \
             -e "s|__ICONS_HIDDEN__|$icons_hidden|" \
+            -e "s|__DELETE_DISABLED__|$del_disabled|" \
+            -e "s|__DELETE_HELP__|$del_help|" \
             "$RESOURCES_DIR/model.card.template.json")
 
         "$dialog" "$window_uuid" "$container" omc_insert_element "$card"
@@ -174,6 +194,10 @@ insert_cards() {   # $1 = curated file
 # interp_cache_stamp at the time of the last curation. A cache from an older app version may name
 # models the catalog has since dropped, or use another version's section names, so it waits for a
 # fresh load.
+# Models other apps downloaded are found first, so their cards show them installed (sizes from the
+# last fetch; the fetch below runs the search again with fresh ones).
+interp_find_shared_models
+
 catalog_stamp="$(interp_cache_stamp)"
 cached_stamp="$(/bin/cat "$CACHE_DIR/curated.stamp" 2>/dev/null)"
 warm=0
@@ -212,6 +236,7 @@ if [ "$fetch_rc" -ne 0 ]; then
     exit 0
 fi
 /bin/mv "$cat_tmp" "$CACHE_DIR/catalog.tsv"
+interp_find_shared_models
 
 interp_curate_models "$CACHE_DIR/catalog.tsv" > "$cur_tmp"
 curate_rc=$?

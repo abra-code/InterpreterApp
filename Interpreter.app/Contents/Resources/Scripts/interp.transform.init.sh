@@ -9,6 +9,9 @@ source "$OMC_APP_BUNDLE_PATH/Contents/Resources/Scripts/lib.interp.transform.sh"
 
 spool=$(spool_dir_for "$window_uuid")
 /bin/mkdir -p "$spool" "$TRANSFORMS_DIR"
+# Catalog models other apps downloaded count as installed (lib.interp.models.sh).
+source "$OMC_APP_BUNDLE_PATH/Contents/Resources/Scripts/lib.interp.models.sh"
+( interp_apply_kind transform; interp_find_shared_models )
 
 disable_ctrl "$TRANSLATE_BTN"
 disable_ctrl "$STOP_BTN"

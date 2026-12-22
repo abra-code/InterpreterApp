@@ -18,6 +18,8 @@ repo=$(/usr/bin/printf '%s' "$line" | /usr/bin/cut -f4)
 label=$(/usr/bin/printf '%s' "$line" | /usr/bin/cut -f5)
 [ -n "$repo" ] || exit 0
 model_installed_at "$MODELS_DIR/$repo" || exit 0
+# Another app's copy (lib.interp.sh) is never deleted here: its card's trash button is disabled.
+model_is_shared "$MODELS_DIR/$repo" && exit 0
 
 marker="$DOWNLOADS_DIR/.chooser.$window_uuid"
 /bin/mkdir -p "$marker"

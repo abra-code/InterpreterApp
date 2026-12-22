@@ -133,9 +133,20 @@ memory_budget_mib() {
 }
 
 # Bytes of a model on disk: a folder (MLX, or a GGUF install) or a single .gguf file. -L follows
-# symlinks, so a library entry linked to elsewhere is still measured.
+# symlinks, so a library entry linked to elsewhere is still measured. A shared model's folder
+# (lib.interp.sh) holds only its record, so the model it records is measured too, and its drafter
+# when that sits beside it rather than in the folder.
 model_bytes() {   # $1 = model folder or file
-    /usr/bin/du -skL "$1" 2>/dev/null | /usr/bin/awk '{ printf "%.0f", $1 * 1024; exit }'
+    local _shared="" _drafter=""
+    if [ -d "$1" ]; then
+        _shared="$(shared_model_path "$1")"
+        if [ -n "$_shared" ]; then
+            _drafter="$(gguf_drafter_in "$1")"
+            case "$_drafter" in "$1"/*) _drafter="" ;; esac
+        fi
+    fi
+    /usr/bin/du -skL "$1" ${_shared:+"$_shared"} ${_drafter:+"$_drafter"} 2>/dev/null \
+        | /usr/bin/awk '{ s += $1 } END { if (NR) printf "%.0f", s * 1024 }'
 }
 
 # MiB an engine running a model of this many bytes is estimated to hold: the weights, 15% for the

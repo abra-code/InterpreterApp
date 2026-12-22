@@ -34,7 +34,7 @@
                   "properties": { "spacing": 14, "hidden": __ICONS_HIDDEN__ },
                   "children": [
                     { "type": "Button", "id": __ID_REVEAL__, "properties": { "systemImage": "folder", "buttonStyle": "borderless", "help": "Show the installed model in Finder", "actionID": "interp.models.reveal" } },
-                    { "type": "Button", "id": __ID_DELETE__, "properties": { "systemImage": "trash", "buttonStyle": "borderless", "role": "destructive", "help": "Delete this model from disk", "actionID": "interp.models.delete" } }
+                    { "type": "Button", "id": __ID_DELETE__, "properties": { "systemImage": "trash", "buttonStyle": "borderless", "role": "destructive", "help": "__DELETE_HELP__", "disabled": __DELETE_DISABLED__, "actionID": "interp.models.delete" } }
                   ]
                 }
               ]

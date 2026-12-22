@@ -22,8 +22,8 @@ tab=$(/usr/bin/printf '\t')
 
 # Reflect one curated row's download state. Dedupes via a per-row sig file in the marker dir so
 # we only push to the UI when the display actually changes.
-reflect_row() {   # $1=row $2=repo $3=catalog_size
-    local _row="$1" _repo="$2" _csize="$3"
+reflect_row() {   # $1=row $2=repo $3=catalog_size $4=author
+    local _row="$1" _repo="$2" _csize="$3" _auth="$4"
     local _base=$(interp_card_base_id "$_row")
     local _badge=$((_base + 2)) _sz=$((_base + 4)) _btn=$((_base + 5))
     local _work="$DOWNLOADS_DIR/$_repo" _sigf="$marker/row.$_row.sig"
@@ -85,7 +85,9 @@ reflect_row() {   # $1=row $2=repo $3=catalog_size
         esac
         # A finished download's work dir is no longer needed; the installed model speaks for itself.
         [ "$_state" = done ] && /bin/rm -rf "$_work"
-    elif model_installed_at "$MODELS_DIR/$_repo"; then
+    elif model_installed_at "$MODELS_DIR/$_repo" \
+        && [ "$(model_install_state "$_auth" "$_repo")" != shared-no-drafter ]; then
+        # (A shared model without its drafter keeps the Download button load gave it.)
         # Installed with no active download: make sure the badge/buttons reflect that (load also
         # does this, but a just-completed download that cleaned its work dir passes through here).
         _sig="installed"
@@ -105,7 +107,7 @@ while [ -d "$marker" ]; do
         while IFS="$tab" read -r _sec _fam _auth _repo _label _size _heavy _desc; do
             [ -n "$_sec" ] || continue
             row=$((row + 1))
-            reflect_row "$row" "$_repo" "$_size"
+            reflect_row "$row" "$_repo" "$_size" "$_auth"
         done < "$CACHE_DIR/curated.tsv"
     fi
     /bin/sleep 1

@@ -181,28 +181,97 @@ set_quicklook() {   # $1 = view id, $2 = file path ("" clears the preview)
 # button. Use this for errors the user must see now, rather than only leaving a status-line trace.
 present_alert() { "$dialog" "$window_uuid" omc_window omc_present_alert "$1" "$2" "OK::"; }
 
-# True when a directory holds an installed model of EITHER engine: an MLX safetensors dir
-# (config.json) or a GGUF install (a single <file>.gguf inside). The by-shape test is the same
-# idea AIChat's model_engine uses; every "is this installed" check routes through here so the
-# two engines stay indistinguishable to the rest of the app.
-model_installed_at() {   # $1 = model dir
+# --- models shared with other apps --------------------------------------------
+# A catalog model that another app has already downloaded is used where it is, never copied or
+# linked: Hugging Face's own tools and Cadabra keep models in the Hugging Face cache, LM Studio in
+# its models folder. Interpreter still gives such a model its own folder under Models/ (or
+# Transformers/), because the folder's name is how the whole app knows a model's family and label;
+# the folder holds only SHARED_MODEL_RECORD, which says where the model is:
+#   model=<the .gguf file, or an MLX model folder>
+#   drafter=<the model's DFlash drafter, when one was found beside it>     (optional)
+#   source=Hugging Face | LM Studio
+# and, if the user downloads the missing drafter, a drafter/ folder of Interpreter's own.
+# interp_find_shared_models (lib.interp.models.sh) writes and removes these records; the helpers
+# below read them, so a shared model works like a downloaded one everywhere else. A model
+# Interpreter downloaded itself always wins over a shared copy. Interpreter never deletes a shared
+# model: other apps use it.
+HF_HUB_DIR="${INTERP_HF_HUB_DIR:-$HOME/.cache/huggingface/hub}"
+LMSTUDIO_MODELS_DIR="${INTERP_LMSTUDIO_MODELS_DIR:-$HOME/.lmstudio/models}"
+SHARED_MODEL_RECORD=shared-model.txt
+
+# One value of a model dir's shared-model record (key model, drafter or source), or nothing.
+shared_record_get() {   # $1 = model dir, $2 = key
+    [ -f "$1/$SHARED_MODEL_RECORD" ] || return 0
+    /usr/bin/sed -n "s/^$2=//p" "$1/$SHARED_MODEL_RECORD" | /usr/bin/head -n 1
+}
+
+# True when a directory holds a model Interpreter downloaded itself, of EITHER engine: an MLX
+# safetensors dir (config.json) or a GGUF install (a single <file>.gguf inside).
+model_own_install_at() {   # $1 = model dir
     [ -f "$1/config.json" ] && return 0
     set -- "$1"/*.gguf
     [ -f "$1" ]
 }
 
-# Engine of an installed model dir, by shape: mlx (config.json) or gguf (a .gguf file).
-# Defaults to mlx so existing callers keep their exact behavior for anything unrecognized.
-model_engine_of() {   # $1 = model dir
-    if [ -f "$1/config.json" ]; then echo mlx; return 0; fi
-    set -- "$1"/*.gguf
-    if [ -f "$1" ]; then echo gguf; else echo mlx; fi
+# The shared model a model dir records - its .gguf file or MLX folder - when the dir holds no
+# download of Interpreter's own and the recorded place still holds the model; else nothing.
+shared_model_path() {   # $1 = model dir
+    model_own_install_at "$1" && return 0
+    local _p
+    _p="$(shared_record_get "$1" model)"
+    case "$_p" in
+        /*.gguf) [ -f "$_p" ] && /usr/bin/printf '%s' "$_p" ;;
+        /*)      [ -f "$_p/config.json" ] && /usr/bin/printf '%s' "$_p" ;;
+    esac
+    return 0
 }
 
-# The (first) .gguf file inside a gguf model dir; empty when none.
+# True when a model dir stands for a shared model (see above), not a download of its own.
+model_is_shared() {   # $1 = model dir
+    local _p
+    _p="$(shared_model_path "$1")"
+    [ -n "$_p" ]
+}
+
+# True when a directory holds an installed model: a download of either engine, or a shared model.
+# Every "is this installed" check routes through here, so the two engines and the two kinds of
+# install stay indistinguishable to the rest of the app.
+model_installed_at() {   # $1 = model dir
+    model_own_install_at "$1" && return 0
+    model_is_shared "$1"
+}
+
+# Engine of an installed model dir, by shape: mlx (config.json) or gguf (a .gguf file), for a
+# shared model by the shape of the recorded place. Defaults to mlx so existing callers keep their
+# exact behavior for anything unrecognized.
+model_engine_of() {   # $1 = model dir
+    if [ -f "$1/config.json" ]; then echo mlx; return 0; fi
+    set -- "$1" "$1"/*.gguf
+    if [ -f "$2" ]; then echo gguf; return 0; fi
+    case "$(shared_model_path "$1")" in
+        *.gguf) echo gguf ;;
+        *)      echo mlx ;;
+    esac
+}
+
+# The (first) .gguf file inside a gguf model dir, else a shared model's .gguf file; empty when none.
 gguf_file_in() {   # $1 = model dir
-    set -- "$1"/*.gguf
-    [ -f "$1" ] && /usr/bin/printf '%s' "$1"
+    set -- "$1" "$1"/*.gguf
+    if [ -f "$2" ]; then
+        /usr/bin/printf '%s' "$2"
+        return 0
+    fi
+    case "$(shared_model_path "$1")" in
+        *.gguf) shared_model_path "$1" ;;
+    esac
+    return 0
+}
+
+# The folder an MLX engine loads: the model dir itself, or a shared model's folder.
+model_weights_dir() {   # $1 = model dir
+    local _p
+    _p="$(shared_model_path "$1")"
+    /usr/bin/printf '%s' "${_p:-$1}"
 }
 
 # A DFlash drafter: a small model made for one particular model, which guesses several tokens
@@ -212,10 +281,18 @@ gguf_file_in() {   # $1 = model dir
 # gguf_file_in could take it for the model, and still inside the folder, so model_bytes (and with
 # it the memory budget) counts it.
 #
-# The drafter's .gguf in a gguf model dir, or nothing.
+# The drafter's .gguf in a gguf model dir, else the one found beside a shared model, or nothing.
 gguf_drafter_in() {   # $1 = model dir
-    set -- "$1"/drafter/*.gguf
-    [ -f "$1" ] && /usr/bin/printf '%s' "$1"
+    set -- "$1" "$1"/drafter/*.gguf
+    if [ -f "$2" ]; then
+        /usr/bin/printf '%s' "$2"
+        return 0
+    fi
+    model_is_shared "$1" || return 0
+    local _d
+    _d="$(shared_record_get "$1" drafter)"
+    case "$_d" in /*.gguf) [ -f "$_d" ] && /usr/bin/printf '%s' "$_d" ;; esac
+    return 0
 }
 
 # How many tokens the drafter guesses at a time: 7 measured best for Muse Glimmer 1.5 30B with its
@@ -355,11 +432,11 @@ EOF
         return 0
     fi
     if [ "$(model_family_of "$2")" = translategemma ]; then
-        "$AGENT_BIN" map --model "$2" --spool "$1" \
+        "$AGENT_BIN" map --model "$(model_weights_dir "$2")" --spool "$1" \
             --extra-eos-token "$EXTRA_EOS" --temperature "$GEN_TEMP" --max-new-tokens "$GEN_MAXTOK" \
             < /dev/null >> "$1/agent.log" 2>&1 &
     else
-        "$AGENT_BIN" map --model "$2" --spool "$1" \
+        "$AGENT_BIN" map --model "$(model_weights_dir "$2")" --spool "$1" \
             --temperature "$GEN_TEMP" --max-new-tokens "$GEN_MAXTOK" \
             < /dev/null >> "$1/agent.log" 2>&1 &
     fi
@@ -467,9 +544,11 @@ broker_never_loaded() {   # $1 = spool
 }
 
 # What identifies a model folder's contents: a download or reinstall makes a new folder (inode)
-# or rewrites config.json, and adding or removing a file changes the folder's time.
+# or rewrites config.json, adding or removing a file changes the folder's time, and a shared
+# model is identified by the file or folder it records.
 model_dir_sig() {   # $1 = model dir
-    /usr/bin/stat -f '%i %Fm' "$1" "$1/config.json" 2>/dev/null | /usr/bin/tr '\n' ' '
+    /usr/bin/stat -f '%i %Fm' "$1" "$1/config.json" "$(shared_model_path "$1")" 2>/dev/null \
+        | /usr/bin/tr '\n' ' '
 }
 
 # The reason the last broker gave for not loading: its status message, else what it appended to

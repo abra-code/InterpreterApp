@@ -72,30 +72,71 @@ family_blurb() {   # $1 = family
 # One un-retried probe classifies the repo first; only a live repo (200) proceeds to the retried
 # fetch, whose --retry-all-errors still covers the transient 401/429s the HF CDN throws.
 hf_repo_size_bytes() {   # $1 = author/name, [$2...] = file paths within the repo
-    local _url="https://huggingface.co/api/models/$1/tree/main?recursive=true"
+    local _repo="$1"
     shift
+    local _body
+    _body="$(hf_tree_fetch "$_repo")"
+    if [ -z "$_body" ]; then
+        echo 0
+        return 0
+    fi
+    hf_tree_bytes "$_body" "$@"
+    /bin/rm -f "$_body"
+}
 
+# Each named file's size in bytes, space-separated in the order named, from ONE tree request; a
+# single 0 when the repo or any named file is missing. The catalog keeps a gguf row's model and
+# drafter sizes apart, because a model another app downloaded is recognized by its exact size
+# (interp_find_shared_models).
+hf_repo_file_sizes() {   # $1 = author/name, $2... = file paths within the repo
+    local _repo="$1"
+    shift
+    local _body
+    _body="$(hf_tree_fetch "$_repo")"
+    if [ -z "$_body" ]; then
+        echo 0
+        return 0
+    fi
+    local _out="" _name _b
+    for _name in "$@"; do
+        _b="$(hf_tree_bytes "$_body" "$_name")"
+        case "$_b" in ''|0|*[!0-9]*) _out=0; break ;; esac
+        _out="${_out:+$_out }$_b"
+    done
+    /bin/rm -f "$_body"
+    echo "${_out:-0}"
+}
+
+# Fetch a repo's tree API answer (main revision) into a new temp file and print its path; nothing
+# when the repo is absent or the request failed. The caller removes the file.
+hf_tree_fetch() {   # $1 = author/name
+    local _url="https://huggingface.co/api/models/$1/tree/main?recursive=true"
     # mktemp, not a $$-suffixed name: interp_fetch_catalog runs these probes in parallel
     # subshells, which all share the parent's $$ and would clobber one body file.
-    local _body=$(/usr/bin/mktemp "${TMPDIR:-/tmp}/interp.tree.XXXXXX") || { echo 0; return 0; }
+    local _body
+    _body=$(/usr/bin/mktemp "${TMPDIR:-/tmp}/interp.tree.XXXXXX") || return 0
     # Timeouts are deliberately tight (8 s connect / 20 s total, one short retry round): the
     # chooser blocks its card list on the slowest probe, so on a bad network fast-missing beats
     # slow-complete - a missed row just omits a card until Refresh.
     local _code=$("$curl_tool" -sSL -o "$_body" -w '%{http_code}' --connect-timeout 8 --max-time 20 \
         "$_url" 2>/dev/null)
+    local _st
     case "$_code" in
-        200) ;;   # got the tree in one shot - parse it below
+        200) ;;   # got the tree in one shot
         404|403)
             # Repo absent (or gated): a definitive no.
-            /bin/rm -f "$_body"; echo 0; return 0 ;;
+            /bin/rm -f "$_body"; return 0 ;;
         *)
             # Transient (429/5xx/network, code 000): retry properly.
             "$curl_tool" -fsSL -o "$_body" --connect-timeout 8 --max-time 30 \
-                --retry 2 --retry-delay 1 --retry-all-errors "$_url" 2>/dev/null \
-                || { /bin/rm -f "$_body"; echo 0; return 0; } ;;
+                --retry 2 --retry-delay 1 --retry-all-errors "$_url" 2>/dev/null
+            _st=$?
+            if [ "$_st" -ne 0 ]; then
+                /bin/rm -f "$_body"
+                return 0
+            fi ;;
     esac
-    hf_tree_bytes "$_body" "$@"
-    /bin/rm -f "$_body"
+    /usr/bin/printf '%s' "$_body"
 }
 
 # The bytes of a tree API answer (a JSON file): every file in it, or only the files named, and 0
@@ -115,6 +156,7 @@ hf_tree_bytes() {   # $1 = tree JSON file, [$2...] = file paths within the repo
 
 # Fetch each catalog variant's size into a cache file (existing repos only):
 #   family <TAB> author <TAB> repo <TAB> params <TAB> bits <TAB> size_bytes
+#     [<TAB> model_file_bytes <TAB> drafter_file_bytes]    (gguf rows; the drafter's empty without one)
 # A repo the API does not know (a planned-but-unpublished conversion) is skipped silently.
 # Succeeds (0) if at least one variant exists.
 #
@@ -160,20 +202,34 @@ interp_fetch_catalog() {   # $1 = output cache file
                 _dr_file="${_dr#*/}"
                 [ -n "${_dr%%/*}" ] && [ -n "$_dr_file" ] || exit 0
             fi
-            if [ -n "$_dr_file" ] && [ -n "$_gf" ] && [ "$_dr_repo" = "$_repo" ]; then
-                _sz=$(hf_repo_size_bytes "$_repo" "$_gf" "$_dr_file")    # one request for both
+            # An mlx row is priced as a whole repo; a gguf row by its file and its drafter's,
+            # each kept in the cache as well (columns 7 and 8).
+            _ms=""
+            _ds=""
+            if [ -z "$_gf" ]; then
+                _sz=$(hf_repo_size_bytes "$_repo")
             else
-                _sz=$(hf_repo_size_bytes "$_repo" ${_gf:+"$_gf"})
-                [ -n "$_sz" ] && [ "$_sz" -gt 0 ] 2>/dev/null || exit 0
-                if [ -n "$_dr_file" ]; then
-                    _dsz=$(hf_repo_size_bytes "$_dr_repo" "$_dr_file")
-                    [ -n "$_dsz" ] && [ "$_dsz" -gt 0 ] 2>/dev/null || exit 0
-                    _sz=$(( _sz + _dsz ))
+                if [ -n "$_dr_file" ] && [ "$_dr_repo" = "$_repo" ]; then
+                    _sizes=$(hf_repo_file_sizes "$_repo" "$_gf" "$_dr_file")    # one request for both
+                    case "$_sizes" in *" "*) _ms="${_sizes%% *}"; _ds="${_sizes#* }" ;; *) exit 0 ;; esac
+                else
+                    _ms=$(hf_repo_file_sizes "$_repo" "$_gf")
+                    [ -n "$_dr_file" ] && _ds=$(hf_repo_file_sizes "$_dr_repo" "$_dr_file")
                 fi
+                case "$_ms" in ''|0|*[!0-9]*) exit 0 ;; esac
+                if [ -n "$_dr_file" ]; then
+                    case "$_ds" in ''|0|*[!0-9]*) exit 0 ;; esac
+                fi
+                _sz=$(( _ms + ${_ds:-0} ))
             fi
             [ -n "$_sz" ] && [ "$_sz" -gt 0 ] 2>/dev/null || exit 0
-            /usr/bin/printf '%s\t%s\t%s\t%s\t%s\t%s\n' \
-                "$_fam" "$_auth" "$_name" "$_par" "$_bits" "$_sz" > "$_out.$_i.part"
+            if [ -n "$_ms" ]; then
+                /usr/bin/printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+                    "$_fam" "$_auth" "$_name" "$_par" "$_bits" "$_sz" "$_ms" "$_ds" > "$_out.$_i.part"
+            else
+                /usr/bin/printf '%s\t%s\t%s\t%s\t%s\t%s\n' \
+                    "$_fam" "$_auth" "$_name" "$_par" "$_bits" "$_sz" > "$_out.$_i.part"
+            fi
         ) &
     done < "$INTERP_CATALOG_TSV"
     wait
@@ -310,6 +366,162 @@ interp_retired_cards() {
         /usr/bin/printf 'other\t%s\t%s\t%s\t%s\t%s\t0\t%s\n' \
             "$_fam" "$_auth" "$_repo" "$(catalog_card_label "$_fam" "$_par" "$_bits")" "$_size" "$(family_blurb "$_fam")"
     done
+}
+
+# --- models other apps downloaded (shared models, see lib.interp.sh) -----------------
+# Finds this kind's catalog models in the Hugging Face cache and LM Studio's folder, records each
+# one found (SHARED_MODEL_RECORD in its own folder under MODELS_DIR), and drops a record whose
+# model is gone. Nothing is copied or linked. A GGUF file is matched by its exact path and the
+# exact size Hugging Face lists for it (the catalog cache's columns 7 and 8), so a file still
+# being written, or another build under the same name, is never taken for the model; until the
+# chooser has asked Hugging Face once, no size is known and nothing matches. An MLX folder must
+# hold its config.json, a tokenizer and every weight file its index names. Cheap (a few stat
+# calls a row), so the chooser and the main windows run it as they open.
+interp_find_shared_models() {
+    local _tab="$(/usr/bin/printf '\t')"
+    local _fam _auth _name _par _bits _eng _gf _dr
+    [ -f "$INTERP_CATALOG_TSV" ] || return 0
+    while IFS="$_tab" read -r _fam _auth _name _par _bits _eng _gf _dr; do
+        case "$_fam" in ''|'#'*) continue ;; esac
+        [ -n "$_auth" ] && [ -n "$_name" ] || continue
+        case "$_name" in */*|.*) continue ;; esac
+        [ "$_eng" = gguf ] || { _gf=""; _dr=""; }
+        shared_model_update "$_auth" "$_name" "$_gf" "$_dr"
+    done < "$INTERP_CATALOG_TSV"
+    return 0
+}
+
+# Record, re-record or drop one catalog row's shared model.
+shared_model_update() {   # $1 = author, $2 = install name, $3 = gguf cell ("" = mlx), $4 = drafter cell
+    local _dir="$MODELS_DIR/$2"
+    if model_own_install_at "$_dir"; then
+        /bin/rm -f "$_dir/$SHARED_MODEL_RECORD"     # Interpreter's own download wins
+        return 0
+    fi
+    local _tab="$(/usr/bin/printf '\t')"
+    local _found="" _drafter=""
+    if [ -n "$3" ]; then
+        local _sizes
+        _sizes="$(/usr/bin/awk -F'\t' -v n="$2" '$3 == n { print $7 "\t" $8; exit }' "$CACHE_DIR/catalog.tsv" 2>/dev/null)"
+        # No known size (no fetch yet, or this row's probe failed and left it out of the cache)
+        # matches nothing, but keeps a record made earlier while its model is still there: a
+        # flaky fetch must not take a model in use away from the main windows.
+        case "${_sizes%%$_tab*}" in
+            ''|0|*[!0-9]*) model_is_shared "$_dir" && return 0 ;;
+        esac
+        local _repo="$2" _file="$3"
+        case "$3" in */*) _repo="${3%%/*}"; _file="${3#*/}" ;; esac
+        _found="$(shared_gguf_find "$1" "$_repo" "$_file" "${_sizes%%$_tab*}")"
+        if [ -n "$_found" ]; then
+            case "$4" in
+                ?*/?*) _drafter="$(shared_gguf_find "$1" "${4%%/*}" "${4#*/}" "${_sizes#*$_tab}")" ;;
+            esac
+        fi
+    else
+        _found="$(shared_mlx_find "$1" "$2")"
+    fi
+
+    local _record=""
+    if [ -n "$_found" ]; then
+        _record="model=${_found#*$_tab}"
+        if [ -n "$_drafter" ]; then
+            _record="$_record
+drafter=${_drafter#*$_tab}"
+        fi
+        _record="$_record
+source=${_found%%$_tab*}"
+    fi
+    local _old
+    _old="$(/bin/cat "$_dir/$SHARED_MODEL_RECORD" 2>/dev/null)"
+    [ "$_record" = "$_old" ] && return 0
+    if [ -z "$_record" ]; then
+        /bin/rm -f "$_dir/$SHARED_MODEL_RECORD"
+        /bin/rmdir "$_dir" 2>/dev/null              # only when nothing of Interpreter's is left in it
+        return 0
+    fi
+    /bin/mkdir -p "$_dir" || return 0
+    /usr/bin/printf '%s\n' "$_record" > "$_dir/$SHARED_MODEL_RECORD.$$" \
+        && /bin/mv "$_dir/$SHARED_MODEL_RECORD.$$" "$_dir/$SHARED_MODEL_RECORD"
+    return 0
+}
+
+# "<source> TAB <path>" of a GGUF file of the given exact size in the Hugging Face cache (any
+# snapshot) or LM Studio's folder, or nothing. A size that is not a known number matches nothing.
+shared_gguf_find() {   # $1 = author, $2 = repo, $3 = file path in the repo, $4 = bytes
+    case "$4" in ''|0|*[!0-9]*) return 0 ;; esac
+    case "/$3/" in */../*) return 0 ;; esac
+    case "$1/$2" in */*/*|.*|*/.*|/*|*/) return 0 ;; esac    # one plain name each
+    local _c _size
+    for _c in "$HF_HUB_DIR/models--$1--$2/snapshots/"*/"$3" "$LMSTUDIO_MODELS_DIR/$1/$2/$3"; do
+        [ -f "$_c" ] || continue
+        _size="$(/usr/bin/stat -L -f %z "$_c" 2>/dev/null)"
+        [ "$_size" = "$4" ] || continue
+        case "$_c" in
+            "$HF_HUB_DIR"/*) /usr/bin/printf 'Hugging Face\t%s' "$_c" ;;
+            *)               /usr/bin/printf 'LM Studio\t%s' "$_c" ;;
+        esac
+        return 0
+    done
+    return 0
+}
+
+# "<source> TAB <folder>" of a complete MLX model folder for author/name, or nothing.
+shared_mlx_find() {   # $1 = author, $2 = repo
+    case "$1/$2" in */*/*|.*|*/.*|/*|*/) return 0 ;; esac    # one plain name each
+    local _c
+    for _c in "$HF_HUB_DIR/models--$1--$2/snapshots/"*/ "$LMSTUDIO_MODELS_DIR/$1/$2/"; do
+        _c="${_c%/}"
+        mlx_folder_complete "$_c" || continue
+        case "$_c" in
+            "$HF_HUB_DIR"/*) /usr/bin/printf 'Hugging Face\t%s' "$_c" ;;
+            *)               /usr/bin/printf 'LM Studio\t%s' "$_c" ;;
+        esac
+        return 0
+    done
+    return 0
+}
+
+# True when a folder holds a whole MLX model: config.json, a tokenizer, and every weight file the
+# index names (or the single model.safetensors). Hugging Face's cache links each file into the
+# snapshot only once it is whole, so a present file is a complete one there.
+mlx_folder_complete() {   # $1 = folder
+    [ -f "$1/config.json" ] || return 1
+    [ -f "$1/tokenizer.json" ] || [ -f "$1/tokenizer.model" ] || return 1
+    [ -f "$1/model.safetensors.index.json" ] || { [ -f "$1/model.safetensors" ]; return; }
+    local _shards _shard
+    _shards="$(/usr/bin/grep -o '"[^"/]*\.safetensors"' "$1/model.safetensors.index.json" 2>/dev/null \
+        | /usr/bin/sort -u)"
+    [ -n "$_shards" ] || return 1
+    while IFS= read -r _shard; do
+        _shard="${_shard#\"}"
+        _shard="${_shard%\"}"
+        [ -f "$1/$_shard" ] || return 1
+    done <<EOF
+$_shards
+EOF
+    return 0
+}
+
+# A catalog model's state for its card: own (downloaded by Interpreter), shared (another app's
+# copy, with everything it needs), shared-no-drafter (another app's copy without the DFlash
+# drafter its catalog row names: the card offers the drafter alone), or none.
+model_install_state() {   # $1 = author, $2 = install name
+    local _dir="$MODELS_DIR/$2"
+    if model_own_install_at "$_dir"; then echo own; return 0; fi
+    if ! model_is_shared "$_dir"; then echo none; return 0; fi
+    local _cell _drafter
+    _cell="$(/usr/bin/awk -F'\t' -v a="$1" -v n="$2" \
+        '!/^[[:space:]]*#/ && $2 == a && $3 == n && $6 == "gguf" { print $8; exit }' "$INTERP_CATALOG_TSV" 2>/dev/null)"
+    _drafter="$(gguf_drafter_in "$_dir")"
+    if [ -n "$_cell" ] && [ -z "$_drafter" ]; then echo shared-no-drafter; else echo shared; fi
+}
+
+# Where a shared model came from, for the card: "the Hugging Face folder" or "LM Studio's folder".
+shared_source_phrase() {   # $1 = model dir
+    case "$(shared_record_get "$1" source)" in
+        "LM Studio") echo "LM Studio's folder" ;;
+        *)           echo "the Hugging Face folder" ;;
+    esac
 }
 
 # True when the download worker recorded in a work dir is still running. The spawner writes the

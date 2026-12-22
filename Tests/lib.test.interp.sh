@@ -120,7 +120,14 @@ INTERP_MODELS_LOAD_SCRIPT="$FAKE_BIN/interp.models.load.sh"
 INTERP_MODELS_POLL_SCRIPT="$FAKE_BIN/interp.models.poll.sh"
 INTERP_DOWNLOAD_WORKER_SCRIPT="$FAKE_BIN/interp.download.worker.sh"
 
+# The folders other apps keep models in (lib.interp.sh, shared models). The real ones on the
+# developer's Mac hold real models, which the app would find and show as installed: every test
+# gets empty stand-ins, and the shared-model tests fill them.
+INTERP_HF_HUB_DIR="$OMCTEST_WORK/shared/hf-hub"
+INTERP_LMSTUDIO_MODELS_DIR="$OMCTEST_WORK/shared/lmstudio"
+
 export INTERP_FAKE_DIR INTERP_APP_SUPPORT INTERP_PB_PREFIX
+export INTERP_HF_HUB_DIR INTERP_LMSTUDIO_MODELS_DIR
 export INTERP_DEFAULTS_TOOL INTERP_OPEN_TOOL INTERP_CURL_TOOL INTERP_SYSCTL_TOOL
 export INTERP_AGENT_BIN INTERP_LLAMA_SERVER_BIN INTERP_PDFUTIL_BIN INTERP_LANGID_BIN
 export INTERP_POLL_SCRIPT INTERP_MODELS_LOAD_SCRIPT INTERP_MODELS_POLL_SCRIPT

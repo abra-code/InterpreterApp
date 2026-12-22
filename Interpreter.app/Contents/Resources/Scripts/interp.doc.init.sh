@@ -12,6 +12,9 @@ pb_set "$PB_DOC_INPUT" ""      # consume the handoff so a later open cannot reus
 
 spool=$(spool_dir_for "$window_uuid")
 /bin/mkdir -p "$spool" "$MODELS_DIR"
+# Catalog models other apps downloaded count as installed (lib.interp.models.sh).
+source "$OMC_APP_BUNDLE_PATH/Contents/Resources/Scripts/lib.interp.models.sh"
+interp_find_shared_models
 /usr/bin/printf 'doc' > "$spool/mode"
 
 # Action controls stay disabled until the poller's first tick shows the window idle (a model is

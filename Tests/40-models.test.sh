@@ -719,10 +719,10 @@ tab="$(printf '\t')"
     printf 'fam%sauth%sC-4bit%s30%s4%sgguf%sRepo/C-Q4.gguf%sno-slash.gguf\n' "$tab" "$tab" "$tab" "$tab" "$tab" "$tab" "$tab"
     printf 'fam%sauth%sP-4bit%s30%s4%sgguf%sRepo/P-Q4.gguf\n' "$tab" "$tab" "$tab" "$tab" "$tab" "$tab"
 } > "$OMCTEST_WORK/drafter.catalog.tsv"
-stub='hf_repo_size_bytes() {
+stub='hf_repo_file_sizes() {
     printf "%s\n" "$*" >> "$OMCTEST_WORK/size.calls"
     case "$*" in
-        "auth/Repo M-Q4.gguf dflash-M.gguf") echo 107 ;;
+        "auth/Repo M-Q4.gguf dflash-M.gguf") echo 100 7 ;;
         "auth/Repo N-Q4.gguf") echo 200 ;;
         "auth/Other dflash-N.gguf") echo 9 ;;
         "auth/Repo C-Q4.gguf") echo 50 ;;
@@ -738,6 +738,13 @@ priced="$(/usr/bin/cut -f3,6 "$OMCTEST_WORK/drafter.cache" | /usr/bin/tr '\t\n' 
 check "the cards and their sizes"        "M-4bit:107 N-4bit:209 P-4bit:60 " "$priced"
 check "  the same-repo drafter in one request" "1" \
     "$(/usr/bin/grep -c -x -F 'auth/Repo M-Q4.gguf dflash-M.gguf' "$OMCTEST_WORK/size.calls")"
+# Each file's own size is kept too: a model another app downloaded is matched by it.
+check "  each file's size kept apart"     "M-4bit:100:7 N-4bit:200:9 P-4bit:60: " \
+    "$(/usr/bin/cut -f3,7,8 "$OMCTEST_WORK/drafter.cache" | /usr/bin/tr '\t\n' ': ')"
+check "a named file missing gives a single 0" "0" \
+    "$(interp_eval 'hf_tree_fetch() { /bin/cp "'"$tree"'" "'"$tree"'.copy"; printf "%s" "'"$tree"'.copy"; }; hf_repo_file_sizes auth/Repo M-Q4.gguf missing.gguf')"
+check "  and the sizes of named files, in order" "7 100" \
+    "$(interp_eval 'hf_tree_fetch() { /bin/cp "'"$tree"'" "'"$tree"'.copy"; printf "%s" "'"$tree"'.copy"; }; hf_repo_file_sizes auth/Repo dflash-M.gguf M-Q4.gguf')"
 
 section "Muse Glimmer: its names, and the size each Mac is offered"
 check "its display name"          "Muse Glimmer" "$(interp_call family_display_name museglimmer)"

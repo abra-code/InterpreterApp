@@ -14,6 +14,8 @@ repo=$(/bin/cat "$marker/pending.delete" 2>/dev/null)
 [ -n "$repo" ] || exit 0
 case "$repo" in */*|.|..|.*) exit 0 ;; esac
 
+# Never a shared model's folder: other apps use the model it records (the trash button is disabled).
+model_is_shared "$MODELS_DIR/$repo" && exit 0
 /bin/rm -rf "$MODELS_DIR/$repo" "$DOWNLOADS_DIR/$repo" "$DOWNLOADS_DIR/$repo.log"
 
 # Rebuild the cards (same spawn as Refresh): the render signature includes install state, so
