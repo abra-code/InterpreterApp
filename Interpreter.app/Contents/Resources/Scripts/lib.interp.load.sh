@@ -189,7 +189,7 @@ foreign_engines() {
         /bin/cat "$FOREIGN_ENGINES_FILE" 2>/dev/null
         return 0
     fi
-    local _own=" " _f _p _args _m _b
+    local _own=" " _f _p _args _m _b _d _db
     for _f in "$SESSIONS_DIR"/*/broker.pid "$SESSIONS_DIR"/*/llama.pid; do
         [ -f "$_f" ] || continue
         _own="$_own$(/bin/cat "$_f" 2>/dev/null) "
@@ -210,6 +210,17 @@ foreign_engines() {
         case "$_m" in *.gguf*) _m="${_m%%.gguf*}.gguf" ;; *) continue ;; esac
         [ -f "$_m" ] || continue
         _b="$(/usr/bin/stat -f '%z' -L "$_m" 2>/dev/null)"
+        # A DFlash drafter loaded beside the model (this app's or Cadabra's) holds memory too.
+        case "$_args" in
+            *" --spec-draft-model "*)
+                _d="${_args##* --spec-draft-model }"
+                case "$_d" in *.gguf*) _d="${_d%%.gguf*}.gguf" ;; *) _d="" ;; esac
+                if [ -n "$_d" ] && [ -f "$_d" ]; then
+                    _db="$(/usr/bin/stat -f '%z' -L "$_d" 2>/dev/null)"
+                    case "$_db" in ''|*[!0-9]*) _db=0 ;; esac
+                    case "$_b" in ''|*[!0-9]*) ;; *) _b=$(( _b + _db )) ;; esac
+                fi ;;
+        esac
         /usr/bin/printf '%s %s %s\n' "$_p" "$(engine_footprint_mib "$_b")" "$(/usr/bin/basename "$_m")"
     done
 }

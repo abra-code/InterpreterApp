@@ -58,19 +58,21 @@ family_blurb() {   # $1 = family
     esac
 }
 
-# Download size (bytes) of a repo's main revision: the whole repo, or - when $2 names a file -
-# just that one file (a GGUF catalog row downloads a single quant file, not the repo). Each
+# Download size (bytes) of a repo's main revision: the whole repo, or - when files are named -
+# just those (a GGUF catalog row downloads its quant file, and its drafter, not the repo). Each
 # file object in the tree API reports a top-level "size" (the real size, for both LFS weights
 # and small files) AND, for LFS files, a duplicate nested lfs."size" - so we count only the
 # FIRST "size" per file object (reset at each array-element header `N => {`) to avoid
-# double-counting the weights. Prints 0 on failure / nonexistent repo / file not in the tree.
+# double-counting the weights. Prints 0 on failure / nonexistent repo / a named file not in the
+# tree (all of them or nothing: a card must not promise a download that then fails).
 #
 # A nonexistent repo is the NORMAL case for planned-but-unpublished catalog entries, so it must
 # fail FAST: --retry-all-errors would burn 3 retries x 2 s on every 404, several times per load.
 # One un-retried probe classifies the repo first; only a live repo (200) proceeds to the retried
 # fetch, whose --retry-all-errors still covers the transient 401/429s the HF CDN throws.
-hf_repo_size_bytes() {   # $1 = author/name, $2 = optional single file path within the repo
+hf_repo_size_bytes() {   # $1 = author/name, [$2...] = file paths within the repo
     local _url="https://huggingface.co/api/models/$1/tree/main?recursive=true"
+    shift
 
     # mktemp, not a $$-suffixed name: interp_fetch_catalog runs these probes in parallel
     # subshells, which all share the parent's $$ and would clobber one body file.
@@ -91,21 +93,23 @@ hf_repo_size_bytes() {   # $1 = author/name, $2 = optional single file path with
                 --retry 2 --retry-delay 1 --retry-all-errors "$_url" 2>/dev/null \
                 || { /bin/rm -f "$_body"; echo 0; return 0; } ;;
     esac
-    # Per-object accumulate-then-flush (same pattern as the download worker's enumeration):
-    # plutil prints keys ALPHABETICALLY, so an LFS object's nested lfs."size" precedes its
-    # "path" - a match-as-you-stream filter would miss every LFS file. Collect each object's
-    # first "size" and its "path", and only decide at the object boundary.
-    # Only "file" objects count (a directory whose path matched $2 would otherwise satisfy the
-    # single-file filter) - same type gate as the download worker's enumeration.
-    /usr/bin/plutil -p "$_body" 2>/dev/null \
-        | /usr/bin/awk -v want="${2:-}" '
-            function flush() { if (started && t == "file" && (want == "" || p == want)) tot += sz }
-            /^[[:space:]]*[0-9]+ => \{/ { flush(); started=1; sz=0; counted=0; p=""; t="" }
-            /"path" =>/ { v=$0; sub(/.*"path" => "/,"",v); sub(/".*/,"",v); p=v }
-            /"type" =>/ { v=$0; sub(/.*"type" => "/,"",v); sub(/".*/,"",v); t=v }
-            /"size" =>/ { if (!counted) { n=$3; gsub(/[^0-9]/,"",n); sz=n; counted=1 } }
-            END { flush(); print tot+0 }'
+    hf_tree_bytes "$_body" "$@"
     /bin/rm -f "$_body"
+}
+
+# The bytes of a tree API answer (a JSON file): every file in it, or only the files named, and 0
+# when a named file is not in it (hf_tree_bytes.awk says how the answer is read).
+hf_tree_bytes() {   # $1 = tree JSON file, [$2...] = file paths within the repo
+    local _tree="$1"
+    shift
+    # Tab-separated: macOS awk refuses a newline in a -v value, and no file path holds a tab.
+    local _tab="$(/usr/bin/printf '\t')"
+    local _want="" _name
+    for _name in "$@"; do
+        _want="$_want$_name$_tab"
+    done
+    /usr/bin/plutil -p "$_tree" 2>/dev/null \
+        | /usr/bin/awk -v want="$_want" -f "$OMC_APP_BUNDLE_PATH/Contents/Resources/Scripts/hf_tree_bytes.awk"
 }
 
 # Fetch each catalog variant's size into a cache file (existing repos only):
@@ -121,17 +125,19 @@ hf_repo_size_bytes() {   # $1 = author/name, $2 = optional single file path with
 # burst is trivial.
 interp_fetch_catalog() {   # $1 = output cache file
     local _out="$1" _tab=$(/usr/bin/printf '\t')
-    local _fam _auth _name _par _bits _eng _gf _i=0 _n
+    local _fam _auth _name _par _bits _eng _gf _dr _i=0 _n
     /bin/rm -f "$_out" "$_out".*.part 2>/dev/null
     : > "$_out"
     # Columns 6/7 (engine, gguf_file) are optional - a 5-column mlx row reads them as empty. A
     # gguf row prices ONLY its named quant file (that is all the worker downloads); the cache
     # keeps the original 6-column shape because nothing downstream needs the engine - installs
     # are engine-detected by shape, and the worker re-reads the catalog for the file name.
-    while IFS="$_tab" read -r _fam _auth _name _par _bits _eng _gf; do
+    # Column 8, a gguf row's DFlash drafter ("repo/file.gguf" like column 7), is downloaded with
+    # the model, so its size is part of the card's.
+    while IFS="$_tab" read -r _fam _auth _name _par _bits _eng _gf _dr; do
         case "$_fam" in ''|'#'*) continue ;; esac
         [ -n "$_auth" ] && [ -n "$_name" ] || continue
-        [ "$_eng" = gguf ] || _gf=""
+        [ "$_eng" = gguf ] || { _gf=""; _dr=""; }
         _i=$((_i + 1))
         (
             # A gguf_file of the form "repo/file.gguf" prices that file in THAT repo (col 3 is
@@ -143,7 +149,27 @@ interp_fetch_catalog() {   # $1 = output cache file
                 */*) _repo="$_auth/${_gf%%/*}"; _gf="${_gf#*/}"
                      [ -n "$_gf" ] || exit 0 ;;
             esac
-            _sz=$(hf_repo_size_bytes "$_repo" "$_gf")
+            # A drafter that cannot be priced (a malformed cell, a file not in its repo) gives NO
+            # card either: the worker would download the model and then fail on the drafter.
+            _dr_repo=""
+            _dr_file=""
+            if [ -n "$_dr" ]; then
+                case "$_dr" in */*) ;; *) exit 0 ;; esac
+                _dr_repo="$_auth/${_dr%%/*}"
+                _dr_file="${_dr#*/}"
+                [ -n "${_dr%%/*}" ] && [ -n "$_dr_file" ] || exit 0
+            fi
+            if [ -n "$_dr_file" ] && [ -n "$_gf" ] && [ "$_dr_repo" = "$_repo" ]; then
+                _sz=$(hf_repo_size_bytes "$_repo" "$_gf" "$_dr_file")    # one request for both
+            else
+                _sz=$(hf_repo_size_bytes "$_repo" ${_gf:+"$_gf"})
+                [ -n "$_sz" ] && [ "$_sz" -gt 0 ] 2>/dev/null || exit 0
+                if [ -n "$_dr_file" ]; then
+                    _dsz=$(hf_repo_size_bytes "$_dr_repo" "$_dr_file")
+                    [ -n "$_dsz" ] && [ "$_dsz" -gt 0 ] 2>/dev/null || exit 0
+                    _sz=$(( _sz + _dsz ))
+                fi
+            fi
             [ -n "$_sz" ] && [ "$_sz" -gt 0 ] 2>/dev/null || exit 0
             /usr/bin/printf '%s\t%s\t%s\t%s\t%s\t%s\n' \
                 "$_fam" "$_auth" "$_name" "$_par" "$_bits" "$_sz" > "$_out.$_i.part"

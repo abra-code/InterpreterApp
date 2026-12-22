@@ -258,6 +258,38 @@ interp_tcall spawn_transform_broker "$(spool_dir)" "$dir" "$OMCTEST_WORK/object-
 wait_for_calls llama-server 1
 check "an object-valued chat_template_kwargs is not passed" "no" "$(fake_arg llama-server '--chat-template-kwargs')"
 
+section "a model with a DFlash drafter is launched with it, and retried without it"
+reset_document
+use_test_presets
+dir="$(make_transform_model humanizer-12B-8bit)"
+check "a model without a drafter has none" "" "$(interp_call gguf_drafter_in "$dir")"
+/bin/mkdir -p "$dir/drafter"
+/usr/bin/head -c 3145728 /dev/zero > "$dir/drafter/dflash-x.gguf"     # 3 MiB
+check "the drafter is found in drafter/" "$dir/drafter/dflash-x.gguf" "$(interp_call gguf_drafter_in "$dir")"
+check "  and is never taken for the model" "$dir/model-Q8_0.gguf" "$(interp_call gguf_file_in "$dir")"
+/bin/mkdir -p "$(spool_dir)"
+/bin/rm -f "$(spool_dir)/load.attempts"
+fakes_reset
+interp_tcall spawn_transform_broker "$(spool_dir)" "$dir" "$TEST_PRESETS/10-humanize.json" >/dev/null
+wait_for_calls llama-server 1
+wait_for_calls mlx-agent 1
+check "the server loads the drafter" "yes" "$(fake_arg llama-server "$dir/drafter/dflash-x.gguf")"
+check "  as a DFlash drafter" "yes" "$(fake_arg llama-server draft-dflash)"
+check "  drafting 7 tokens at a time" "7" "$(flag_number llama-server --spec-draft-n-max)"
+check "  with room left for it: 1024 + 3 + 1024 MiB" "2051" "$(flag_number llama-server --fit-target)"
+check "  beside the preset's own settings" "8192" "$(flag_number llama-server --ctx-size)"
+# The poller's second attempt after a failed load (load.attempts) is without the drafter.
+printf '1' > "$(spool_dir)/load.attempts"
+fakes_reset
+interp_tcall spawn_transform_broker "$(spool_dir)" "$dir" "$TEST_PRESETS/10-humanize.json" >/dev/null
+wait_for_calls llama-server 1
+wait_for_calls mlx-agent 1
+check "the retry leaves the drafter out" "no" "$(fake_arg llama-server --spec-draft-model)"
+check "  and the room it would need" "no" "$(fake_arg llama-server --fit-target)"
+check "  but loads the model" "yes" "$(fake_arg llama-server "$dir/model-Q8_0.gguf")"
+/bin/rm -f "$(spool_dir)/load.attempts"
+/bin/rm -rf "$dir/drafter"
+
 section "the transform chooser binds the transform library"
 reset_document
 use_shipped_presets

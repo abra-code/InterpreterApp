@@ -205,6 +205,44 @@ gguf_file_in() {   # $1 = model dir
     [ -f "$1" ] && /usr/bin/printf '%s' "$1"
 }
 
+# A DFlash drafter: a small model made for one particular model, which guesses several tokens
+# ahead from that model's own hidden states; the model checks the guesses in one pass, so it
+# generates faster with the same text. A catalog row names its model's drafter (column 8), and
+# the download worker puts it in the install's drafter/ folder: never beside the model, where
+# gguf_file_in could take it for the model, and still inside the folder, so model_bytes (and with
+# it the memory budget) counts it.
+#
+# The drafter's .gguf in a gguf model dir, or nothing.
+gguf_drafter_in() {   # $1 = model dir
+    set -- "$1"/drafter/*.gguf
+    [ -f "$1" ] && /usr/bin/printf '%s' "$1"
+}
+
+# How many tokens the drafter guesses at a time: 7 measured best for Muse Glimmer 1.5 30B with its
+# DFlash-2 drafter on an M1 Pro with llama.cpp b13368 (2.3x on an edit, 1.7x on a summary, against
+# 3 and 15, both slower; Private/spike/dflash-bench).
+DRAFTER_DRAFT_MAX=7
+# llama-server's own --fit-target default, in MiB: the room it leaves free on the GPU.
+LLAMA_FIT_TARGET_DEFAULT_MIB=1024
+
+# llama-server options that load the model dir's drafter, one per line (a path may hold spaces), or
+# nothing: no drafter, or a load that already failed once in this spool (load.attempts), so the
+# retry the poller makes is without it and a drafter llama-server refuses costs one attempt, not
+# the model. --spec-type draft-dflash runs every DFlash family drafter (DFlash, DFlash-2, DSpark):
+# llama.cpp picks the driver from the drafter's own header. llama-server fits the model to memory
+# without the drafter and loads the drafter on top, so the room it leaves free grows by the
+# drafter's size and 1 GiB for its context and buffers (Cadabra's rule).
+drafter_launch_args() {   # $1 = spool dir, $2 = model dir
+    [ -f "$1/load.attempts" ] && return 0
+    local _drafter="$(gguf_drafter_in "$2")"
+    [ -n "$_drafter" ] || return 0
+    local _bytes="$(/usr/bin/stat -f %z -L "$_drafter" 2>/dev/null)"
+    case "$_bytes" in ''|*[!0-9]*) _bytes=0 ;; esac
+    /usr/bin/printf '%s\n' --spec-type draft-dflash --spec-draft-model "$_drafter" \
+        --spec-draft-n-max "$DRAFTER_DRAFT_MAX" \
+        --fit-target "$(( LLAMA_FIT_TARGET_DEFAULT_MIB + _bytes / 1048576 + 1024 ))"
+}
+
 # Resolve the model directory: the first translategemma-* dir under Models holding a model,
 # else any dir holding one (either engine). Symlinks are resolved (the weight loader needs a
 # real path). Prints the resolved path and returns 0, or returns 1 when no model is present.
@@ -297,12 +335,22 @@ spawn_broker() {   # $1 = spool dir, $2 = model dir
             echo ""
             return 0
         fi
-        _port=$(spawn_llama_server "$1" "$_gguf") || { echo ""; return 0; }
-        "$AGENT_BIN" map --backend openai --base-url "http://127.0.0.1:$_port/v1" --spool "$1" \
+        # The model's drafter, when it has one (drafter_launch_args): one argument a line.
+        local _spool="$1"
+        local _drafter_args="$(drafter_launch_args "$1" "$2")"
+        local _arg
+        set --
+        while IFS= read -r _arg; do
+            [ -n "$_arg" ] && set -- "$@" "$_arg"
+        done <<EOF
+$_drafter_args
+EOF
+        _port=$(spawn_llama_server "$_spool" "$_gguf" "$@") || { echo ""; return 0; }
+        "$AGENT_BIN" map --backend openai --base-url "http://127.0.0.1:$_port/v1" --spool "$_spool" \
             --temperature "$GEN_TEMP" --max-new-tokens "$GEN_MAXTOK" \
-            < /dev/null >> "$1/agent.log" 2>&1 &
+            < /dev/null >> "$_spool/agent.log" 2>&1 &
         _bpid=$!
-        tie_llama_to_broker "$1" "$_bpid"
+        tie_llama_to_broker "$_spool" "$_bpid"
         echo "$_bpid"
         return 0
     fi

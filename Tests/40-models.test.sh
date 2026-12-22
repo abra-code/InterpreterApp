@@ -699,6 +699,112 @@ fake_answer curl 0 '404'
 check "a 404 answers zero"        "0" "$(interp_call hf_repo_size_bytes abracode/planned)"
 check "after exactly one request" "1" "$(fake_calls curl)"
 
+section "a gguf row's DFlash drafter is priced with it, or the row gets no card"
+# The tree answer's shape: an LFS file repeats its size nested, which must count once.
+tree="$OMCTEST_WORK/tree.json"
+printf '%s' '[{"type":"file","path":"M-Q4.gguf","size":100,"lfs":{"size":100,"oid":"x"}},{"type":"file","path":"dflash-M.gguf","size":7,"lfs":{"size":7}},{"type":"directory","path":"sub"},{"type":"file","path":"README.md","size":2}]' > "$tree"
+check "the whole repo"                   "109" "$(interp_call hf_tree_bytes "$tree")"
+check "one file"                         "100" "$(interp_call hf_tree_bytes "$tree" M-Q4.gguf)"
+check "a model and its drafter"          "107" "$(interp_call hf_tree_bytes "$tree" M-Q4.gguf dflash-M.gguf)"
+check "a named file missing prices nothing" "0" "$(interp_call hf_tree_bytes "$tree" M-Q4.gguf missing.gguf)"
+check "a directory is not a file"        "0"   "$(interp_call hf_tree_bytes "$tree" sub)"
+# The catalog loop, with the network answered by a stand-in: a drafter in the model's repo is
+# priced in the same request, one in another repo by its own, and a row whose drafter cannot be
+# priced or whose drafter cell is malformed gets no card.
+tab="$(printf '\t')"
+{
+    printf 'fam%sauth%sM-4bit%s30%s4%sgguf%sRepo/M-Q4.gguf%sRepo/dflash-M.gguf\n' "$tab" "$tab" "$tab" "$tab" "$tab" "$tab" "$tab"
+    printf 'fam%sauth%sN-4bit%s30%s4%sgguf%sRepo/N-Q4.gguf%sOther/dflash-N.gguf\n' "$tab" "$tab" "$tab" "$tab" "$tab" "$tab" "$tab"
+    printf 'fam%sauth%sB-4bit%s30%s4%sgguf%sRepo/B-Q4.gguf%sRepo/missing.gguf\n' "$tab" "$tab" "$tab" "$tab" "$tab" "$tab" "$tab"
+    printf 'fam%sauth%sC-4bit%s30%s4%sgguf%sRepo/C-Q4.gguf%sno-slash.gguf\n' "$tab" "$tab" "$tab" "$tab" "$tab" "$tab" "$tab"
+    printf 'fam%sauth%sP-4bit%s30%s4%sgguf%sRepo/P-Q4.gguf\n' "$tab" "$tab" "$tab" "$tab" "$tab" "$tab"
+} > "$OMCTEST_WORK/drafter.catalog.tsv"
+stub='hf_repo_size_bytes() {
+    printf "%s\n" "$*" >> "$OMCTEST_WORK/size.calls"
+    case "$*" in
+        "auth/Repo M-Q4.gguf dflash-M.gguf") echo 107 ;;
+        "auth/Repo N-Q4.gguf") echo 200 ;;
+        "auth/Other dflash-N.gguf") echo 9 ;;
+        "auth/Repo C-Q4.gguf") echo 50 ;;
+        "auth/Repo P-Q4.gguf") echo 60 ;;
+        *) echo 0 ;;
+    esac
+}
+INTERP_CATALOG_TSV="$OMCTEST_WORK/drafter.catalog.tsv"
+interp_fetch_catalog "$OMCTEST_WORK/drafter.cache"'
+/bin/rm -f "$OMCTEST_WORK/size.calls" "$OMCTEST_WORK/drafter.cache"
+interp_eval "$stub"
+priced="$(/usr/bin/cut -f3,6 "$OMCTEST_WORK/drafter.cache" | /usr/bin/tr '\t\n' ': ')"
+check "the cards and their sizes"        "M-4bit:107 N-4bit:209 P-4bit:60 " "$priced"
+check "  the same-repo drafter in one request" "1" \
+    "$(/usr/bin/grep -c -x -F 'auth/Repo M-Q4.gguf dflash-M.gguf' "$OMCTEST_WORK/size.calls")"
+
+section "the download worker fetches a model's drafter with it"
+# The real worker, with a fake Hugging Face (helpers/fake_hf_curl.sh) serving trees and files.
+HF="$OMCTEST_WORK/hf"
+/bin/rm -rf "$HF"
+hf_file() { # <author/repo> <path> <bytes>
+    /bin/mkdir -p "$(/usr/bin/dirname "$HF/$1/files/$2")"
+    /usr/bin/head -c "$3" /dev/zero > "$HF/$1/files/$2"
+}
+hf_tree() { # <author/repo> <path:bytes>...
+    _repo="$1"; shift
+    _json="["
+    for _entry in "$@"; do
+        [ "$_json" = "[" ] || _json="$_json,"
+        _json="$_json{\"type\":\"file\",\"path\":\"${_entry%%:*}\",\"size\":${_entry##*:},\"lfs\":{\"size\":${_entry##*:}}}"
+    done
+    /bin/mkdir -p "$HF/$_repo"
+    printf '%s]' "$_json" > "$HF/$_repo/tree.json"
+}
+hf_file auth/Repo M-Q4.gguf 100
+hf_file auth/Repo dflash-M.gguf 7
+hf_file auth/Repo N-Q4.gguf 50
+hf_file auth/Repo sub/B-Q4.gguf 40
+hf_file auth/Other drafters/dflash-N.gguf 9
+hf_tree auth/Repo M-Q4.gguf:100 dflash-M.gguf:7 N-Q4.gguf:50 sub/B-Q4.gguf:40 README.md:3
+hf_tree auth/Other drafters/dflash-N.gguf:9
+{
+    printf 'fam%sauth%sM-4bit%s30%s4%sgguf%sRepo/M-Q4.gguf%sRepo/dflash-M.gguf\n' "$tab" "$tab" "$tab" "$tab" "$tab" "$tab" "$tab"
+    printf 'fam%sauth%sN-4bit%s30%s4%sgguf%sRepo/N-Q4.gguf%sOther/drafters/dflash-N.gguf\n' "$tab" "$tab" "$tab" "$tab" "$tab" "$tab" "$tab"
+    printf 'fam%sauth%sB-4bit%s30%s4%sgguf%sRepo/sub/B-Q4.gguf%sRepo/missing.gguf\n' "$tab" "$tab" "$tab" "$tab" "$tab" "$tab" "$tab"
+    printf 'fam%sauth%sC-4bit%s30%s4%sgguf%sRepo/N-Q4.gguf%sGone/dflash-N.gguf\n' "$tab" "$tab" "$tab" "$tab" "$tab" "$tab" "$tab"
+} > "$OMCTEST_WORK/worker.catalog.tsv"
+# Copied and made runnable, as the recorder fakes are: the worker runs its curl directly.
+/bin/cp "$TEST_HELPERS/fake_hf_curl.sh" "$OMCTEST_WORK/hf-curl"
+/bin/chmod +x "$OMCTEST_WORK/hf-curl"
+run_worker() { # <install name>
+    INTERP_CURL_TOOL="$OMCTEST_WORK/hf-curl" FAKE_HF_ROOT="$HF" \
+        INTERP_TRANSFORM_CATALOG_TSV="$OMCTEST_WORK/worker.catalog.tsv" \
+        /bin/sh "$APP_SCRIPTS/interp.download.worker.sh" auth "$1" transform < /dev/null > /dev/null 2>&1
+}
+/bin/mkdir -p "$(transforms_dir)"          # made by the app at launch; the worker moves into it
+run_worker M-4bit
+m="$(transforms_dir)/M-4bit"
+check "the install is done"              "done" "$(/bin/cat "$(transform_downloads_dir)/M-4bit/state" 2>/dev/null)"
+check "  its total counts the drafter"    "107" "$(/bin/cat "$(transform_downloads_dir)/M-4bit/total" 2>/dev/null)"
+check "the model is at the top"           "100" "$(/usr/bin/stat -f %z "$m/M-Q4.gguf" 2>/dev/null)"
+check "the drafter is in drafter/"        "7" "$(/usr/bin/stat -f %z "$m/drafter/dflash-M.gguf" 2>/dev/null)"
+check "  and it is the drafter the app finds" "$m/drafter/dflash-M.gguf" "$(interp_call gguf_drafter_in "$m")"
+check "  and not taken for the model"     "$m/M-Q4.gguf" "$(interp_call gguf_file_in "$m")"
+check "nothing else from the repo"        "M-Q4.gguf drafter " "$(LC_ALL=C /bin/ls "$m" | /usr/bin/tr '\n' ' ')"
+run_worker N-4bit
+n="$(transforms_dir)/N-4bit"
+check "a drafter from another repo arrives too" "9" "$(/usr/bin/stat -f %z "$n/drafter/dflash-N.gguf" 2>/dev/null)"
+check "  fetched from that repo"          "1" \
+    "$(/usr/bin/grep -c -x -F 'https://huggingface.co/auth/Other/resolve/main/drafters/dflash-N.gguf' "$HF/calls.log")"
+run_worker B-4bit
+check "a drafter missing from its repo stops the download" "error" \
+    "$(/bin/cat "$(transform_downloads_dir)/B-4bit/state" 2>/dev/null)"
+check "  before any file is fetched"      "0" "$(/usr/bin/grep -c 'B-Q4.gguf$' "$HF/calls.log")"
+check "  and nothing is installed"        "absent" "$([ -e "$(transforms_dir)/B-4bit" ] && echo present || echo absent)"
+check "  and says a retry will not help"  "1" \
+    "$(/usr/bin/grep -c 'no longer on Hugging Face' "$(transform_downloads_dir)/B-4bit/message" 2>/dev/null)"
+run_worker C-4bit
+check "a drafter repo that does not answer asks for a retry" "Could not read the model file list. Click Download to retry." \
+    "$(/bin/cat "$(transform_downloads_dir)/C-4bit/message" 2>/dev/null)"
+/bin/rm -rf "$HF" "$m" "$n"
+
 section "cumulative: no handler wrote to a view id the window does not declare"
 check "no undeclared ids" "" "$(ui_unknown_writes)"
 check "the harness detected no misuse" "" "$(ui_errors)"

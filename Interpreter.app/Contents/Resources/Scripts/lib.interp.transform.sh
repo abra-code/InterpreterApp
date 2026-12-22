@@ -329,6 +329,14 @@ spawn_transform_broker() {   # $1 = spool, $2 = model dir, $3 = preset file
     # be its key names, and llama-server would refuse to start - so anything else is left out.
     _v="$(preset_get "$_preset" server.chat_template_kwargs)"
     case "$_v" in '{'*'}') set -- "$@" --chat-template-kwargs "$_v" ;; esac
+    # The model's drafter, when it has one (drafter_launch_args in lib.interp.sh): one argument a line.
+    local _drafter_args="$(drafter_launch_args "$_spool" "$_dir")"
+    local _arg
+    while IFS= read -r _arg; do
+        [ -n "$_arg" ] && set -- "$@" "$_arg"
+    done <<EOF
+$_drafter_args
+EOF
 
     local _port
     _port="$(spawn_llama_server "$_spool" "$_gguf" "$@")"

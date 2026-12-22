@@ -2,7 +2,8 @@
 # writes only state files under the model's work dir; a chooser-scoped poller (interp.models.poll)
 # reflects that state into whatever chooser window is open, so a download survives closing and
 # reopening the chooser. Streams a Hugging Face repo into a staging dir with resumable curl -
-# every file for an mlx row, exactly the catalog-named quant file for a gguf row - then
+# every file for an mlx row, exactly the catalog-named quant file for a gguf row (and its DFlash
+# drafter when the row names one, into drafter/; gguf_drafter_in in lib.interp.sh) - then
 # atomically moves the finished model into place (writing a license NOTICE.txt beside it where
 # the family has one). Interrupted downloads leave staging intact so a later click resumes.
 # Not an OMC command.  args: <hf_author> <repo_name> [kind]   kind = translate (default) | transform
@@ -27,18 +28,27 @@ tab=$(/usr/bin/printf '\t')
 # Engine and (for gguf) the single quant file, from the shipped catalog - the download shape
 # differs by engine: mlx streams the whole repo, gguf fetches exactly one file. The catalog is
 # the authority here because an uninstalled repo has no on-disk shape to detect yet.
-engine=mlx; gguf_file=""
+engine=mlx; gguf_file=""; drafter_cell=""
 cat_row=$(/usr/bin/awk -F"$tab" -v a="$author" -v n="$name" \
-    '/^[[:space:]]*#/ { next } $2==a && $3==n { print $6 "\t" $7; exit }' "$INTERP_CATALOG_TSV")
+    '/^[[:space:]]*#/ { next } $2==a && $3==n { print $6 "\t" $7 "\t" $8; exit }' "$INTERP_CATALOG_TSV")
 case "$cat_row" in
-    gguf"$tab"*) engine=gguf; gguf_file="${cat_row#gguf$tab}" ;;
+    gguf"$tab"*)
+        engine=gguf
+        gguf_file="${cat_row#gguf$tab}"
+        drafter_cell="${gguf_file#*$tab}"
+        gguf_file="${gguf_file%%$tab*}" ;;
 esac
-[ "$engine" = gguf ] && [ -z "$gguf_file" ] && { engine=mlx; }
+[ "$engine" = gguf ] && [ -z "$gguf_file" ] && { engine=mlx; drafter_cell=""; }
 # A "repo/file.gguf" gguf_file names the REAL Hugging Face repo (the catalog's name column is
 # then only the local install name - one GGUF repo holds every quant, so each offered quant
 # needs its own install dir). Retarget the enumeration/download repo; dest/work stay on $name.
 case "$gguf_file" in
     */*) repo="$author/${gguf_file%%/*}"; gguf_file="${gguf_file#*/}" ;;
+esac
+# The drafter cell has the same "repo/file.gguf" form, in the same author's account.
+drafter_repo=""; drafter_file=""
+case "$drafter_cell" in
+    ?*/?*) drafter_repo="$author/${drafter_cell%%/*}"; drafter_file="${drafter_cell#*/}" ;;
 esac
 
 set_state() { /usr/bin/printf '%s' "$1" > "$work/state.tmp" && /bin/mv "$work/state.tmp" "$work/state"; }
@@ -62,25 +72,57 @@ cleanup() {
 }
 trap cleanup TERM INT
 
-# --- enumerate the repo's files (path <TAB> size, files only) ----------------
-"$curl_tool" -fsSL --connect-timeout 15 --max-time 60 --retry 3 --retry-delay 2 --retry-all-errors \
-    "https://huggingface.co/api/models/$repo/tree/main?recursive=true" 2>/dev/null \
-    | /usr/bin/plutil -p - 2>/dev/null \
-    | /usr/bin/awk '
-        function flush() { if (p != "" && type == "file") print p "\t" (s+0) }
-        /^[[:space:]]*[0-9]+ => \{/ { flush(); p=""; s=""; counted=0; type="" }
-        /"path" =>/ { v=$0; sub(/.*"path" => "/,"",v); sub(/".*/,"",v); p=v }
-        /"type" =>/ { v=$0; sub(/.*"type" => "/,"",v); sub(/".*/,"",v); type=v }
-        /"size" =>/ { if (!counted) { n=$3; gsub(/[^0-9]/,"",n); s=n; counted=1 } }
-        END { flush() }' > "$work/files.tsv"
+# --- enumerate the repo's files ----------------------------------------------
+# list_repo_files <repo> <out>: one line per file, path <TAB> size <TAB> repo <TAB> path in staging.
+list_repo_files() {
+    "$curl_tool" -fsSL --connect-timeout 15 --max-time 60 --retry 3 --retry-delay 2 --retry-all-errors \
+        "https://huggingface.co/api/models/$1/tree/main?recursive=true" 2>/dev/null \
+        | /usr/bin/plutil -p - 2>/dev/null \
+        | /usr/bin/awk -v r="$1" '
+            function flush() { if (p != "" && type == "file") print p "\t" (s+0) "\t" r "\t" p }
+            /^[[:space:]]*[0-9]+ => \{/ { flush(); p=""; s=""; counted=0; type="" }
+            /"path" =>/ { v=$0; sub(/.*"path" => "/,"",v); sub(/".*/,"",v); p=v }
+            /"type" =>/ { v=$0; sub(/.*"type" => "/,"",v); sub(/".*/,"",v); type=v }
+            /"size" =>/ { if (!counted) { n=$3; gsub(/[^0-9]/,"",n); s=n; counted=1 } }
+            END { flush() }' > "$2"
+}
+list_repo_files "$repo" "$work/files.tsv"
 
-# A gguf install downloads exactly its catalog-named quant file, nothing else from the repo.
+# A gguf install downloads exactly its catalog-named quant file, nothing else from the repo, and
+# the row's drafter, which goes to drafter/ under its own name. Both or neither: a model whose
+# drafter is not where the catalog says is refused, not installed without it.
 if [ "$engine" = gguf ]; then
     /usr/bin/awk -F"$tab" -v f="$gguf_file" '$1==f { print; exit }' "$work/files.tsv" > "$work/files.one"
+    if [ -n "$drafter_file" ]; then
+        if [ "$drafter_repo" = "$repo" ]; then
+            /bin/cp "$work/files.tsv" "$work/files.drafter"
+        else
+            list_repo_files "$drafter_repo" "$work/files.drafter"
+        fi
+        drafter_line=$(/usr/bin/awk -F"$tab" -v f="$drafter_file" -v OFS="$tab" \
+            '$1==f { $4 = "drafter/" n; print; exit }' n="$(/usr/bin/basename "$drafter_file")" \
+            "$work/files.drafter")
+        # A list that came back without the drafter means the file is gone, which a retry cannot
+        # fix; an empty list is a failed request, which it can.
+        drafter_gone=no
+        [ -s "$work/files.drafter" ] && drafter_gone=yes
+        /bin/rm -f "$work/files.drafter"
+        if [ -z "$drafter_line" ]; then
+            /bin/rm -f "$work/files.one"
+            [ "$drafter_gone" = yes ] && set_err "This model's DFlash drafter, the small companion file that makes it generate faster, is no longer on Hugging Face where Interpreter expects it. The model can be downloaded again after an Interpreter update."
+            set_err "Could not read the model file list. Click Download to retry."
+        fi
+        /usr/bin/printf '%s\n' "$drafter_line" >> "$work/files.one"
+    fi
     /bin/mv "$work/files.one" "$work/files.tsv"
 fi
 
 [ -s "$work/files.tsv" ] || set_err "Could not read the model file list. Click Download to retry."
+# The model file itself must be there too (the drafter alone is not an install).
+if [ "$engine" = gguf ]; then
+    model_listed=$(/usr/bin/awk -F"$tab" -v f="$gguf_file" '$1==f { print "yes"; exit }' "$work/files.tsv")
+    [ "$model_listed" = yes ] || set_err "Could not read the model file list. Click Download to retry."
+fi
 
 total=$(/usr/bin/awk -F"$tab" '{ t += $2 } END { print t+0 }' "$work/files.tsv")
 case "$total" in ''|0|*[!0-9]*) set_err "Could not read the model file list. Click Download to retry." ;; esac
@@ -97,26 +139,31 @@ fi
 set_state downloading
 
 rc=0
-while IFS="$tab" read -r p s; do
+while IFS="$tab" read -r p s r l; do
     [ -n "$p" ] || continue
-    # Reject a remote path that is absolute or escapes staging (defense against a bad catalog).
+    [ -n "$r" ] || r="$repo"
+    [ -n "$l" ] || l="$p"
+    # Reject a remote or local path that is absolute or escapes staging (defense against a bad
+    # catalog).
     case "$p" in /*) rc=1; break ;; esac
     case "/$p/" in */../*) rc=1; break ;; esac
+    case "$l" in /*) rc=1; break ;; esac
+    case "/$l/" in */../*) rc=1; break ;; esac
     # Skip an already-complete file: resuming a full file with -C - would 416 under -f. If a
     # leftover partial is somehow LARGER than the now-expected size (upstream changed between a
     # failed attempt and this resume), it can never resume cleanly - drop it and re-fetch whole.
-    if [ -f "$staging/$p" ]; then
-        have=$(/usr/bin/stat -f %z "$staging/$p" 2>/dev/null)
+    if [ -f "$staging/$l" ]; then
+        have=$(/usr/bin/stat -f %z "$staging/$l" 2>/dev/null)
         [ "$have" = "$s" ] && continue
-        [ "$have" -gt "$s" ] 2>/dev/null && /bin/rm -f "$staging/$p"
+        [ "$have" -gt "$s" ] 2>/dev/null && /bin/rm -f "$staging/$l"
     fi
-    d=$(/usr/bin/dirname "$p")
+    d=$(/usr/bin/dirname "$l")
     /bin/mkdir -p "$staging/$d"
     # --retry-all-errors: LFS weights redirect to the Xet CDN with a short-lived signed URL that
     # intermittently 401s; curl's default --retry ignores 4xx. Each retry re-hits resolve for a
     # FRESH signed URL. -C - resumes any partial bytes.
     "$curl_tool" -fL -C - --retry 8 --retry-delay 2 --retry-all-errors --connect-timeout 30 -sS \
-        -o "$staging/$p" "https://huggingface.co/$repo/resolve/main/$p" &
+        -o "$staging/$l" "https://huggingface.co/$r/resolve/main/$p" &
     curlpid=$!
     wait "$curlpid"; cst=$?
     curlpid=""

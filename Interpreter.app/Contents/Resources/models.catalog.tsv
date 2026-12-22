@@ -4,7 +4,7 @@
 # comes from blind-judged translation spikes (December 2026: Polish, English, German, Chinese and
 # Japanese targets); a quant of one model sits below a higher quant of it. Columns:
 #   family <TAB> hf_author <TAB> repo_name <TAB> params_billions <TAB> quant_bits
-#     [<TAB> engine <TAB> gguf_file]
+#     [<TAB> engine <TAB> gguf_file [<TAB> drafter_file]]
 # params_billions is the total, or <total>A<active> for a mixture-of-experts model ("30A3": 30B
 # weights, 3B active per token); speed follows the active count, which picks the Fast card.
 # The two optional trailing columns declare a llama.cpp-served model: engine "gguf" plus the
@@ -14,6 +14,10 @@
 # directory the file lands in, also what the display label is parsed from), and the gguf_file
 # column carries "actual_repo/file.gguf" - the real Hugging Face repo joined to the quant file
 # (which must sit at the repo root). A gguf_file without a "/" means repo_name IS the repo.
+# drafter_file, also "actual_repo/file.gguf" in hf_author's account, names the model's DFlash
+# drafter: a small model made for this one, which makes it generate about twice as fast with the
+# same text. It is priced into the card and downloaded with the model into its drafter/ folder,
+# and llama-server loads it beside the model (gguf_drafter_in, drafter_launch_args).
 # Lines starting with # are ignored. A repo that does not exist (yet) on Hugging Face is
 # skipped silently by the catalog fetch, so planned-but-unpublished conversions can stay
 # listed here and light up the moment they are uploaded. When publishing MiLMMT conversions
