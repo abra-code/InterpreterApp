@@ -222,6 +222,12 @@ This model (Gemma 4 12B instruct, by Google) is distributed under the Apache Lic
 
 $build downloaded from the Hugging Face repository $repo.
 NOTICE
+    elif [ "$family" = museglimmer ]; then
+        /bin/cat > "$dest/NOTICE.txt" <<NOTICE
+This model (Muse Glimmer 1.5 30B, by Meta) and its DFlash drafter are distributed under the Apache License, Version 2.0 - see apache.org/licenses/LICENSE-2.0
+
+$build downloaded from the Hugging Face repository $repo.
+NOTICE
     elif [ "$family" = humanizer ] || [ "$family" = gohumanize ]; then
         /bin/cat > "$dest/NOTICE.txt" <<NOTICE
 This model ($(family_display_name "$family"), by $author) is distributed under the Apache License, Version 2.0 - see apache.org/licenses/LICENSE-2.0

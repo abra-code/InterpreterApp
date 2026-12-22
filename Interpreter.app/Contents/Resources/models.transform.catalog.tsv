@@ -13,3 +13,6 @@ humanizer	jialinyyzz	humanizer-12B-6bit	12	6	gguf	humanizer-GGUF/humanizer-12b-Q
 humanizer	jialinyyzz	humanizer-12B-4bit	12	4	gguf	humanizer-GGUF/humanizer-12b-Q4_K_M.gguf
 gemma4it	ggml-org	gemma-4-12B-it-8bit	12	8	gguf	gemma-4-12B-it-GGUF/gemma-4-12B-it-Q8_0.gguf
 gemma4it	google	gemma-4-12B-it-4bit	12	4	gguf	gemma-4-12B-it-qat-q4_0-gguf/gemma-4-12b-it-qat-q4_0.gguf
+museglimmer	unsloth	Muse-Glimmer-1.5-30B-5bit	30	5	gguf	Muse-Glimmer-1.5-30B-GGUF/Muse-Glimmer-1.5-30B-UD-Q5_K_M.gguf	Muse-Glimmer-1.5-30B-GGUF/dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf
+museglimmer	unsloth	Muse-Glimmer-1.5-30B-4bit	30	4	gguf	Muse-Glimmer-1.5-30B-GGUF/Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf	Muse-Glimmer-1.5-30B-GGUF/dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf
+museglimmer	unsloth	Muse-Glimmer-1.5-30B-3bit	30	3	gguf	Muse-Glimmer-1.5-30B-GGUF/Muse-Glimmer-1.5-30B-UD-Q3_K_XL.gguf	Muse-Glimmer-1.5-30B-GGUF/dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf

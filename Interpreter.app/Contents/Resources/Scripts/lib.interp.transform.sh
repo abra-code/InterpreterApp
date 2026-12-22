@@ -145,6 +145,7 @@ transform_family_display_name() {   # $1 = family
         humanizer)  echo "Humanizer" ;;
         gohumanize) echo "GoHumanize" ;;
         gemma4it)   echo "Gemma 4" ;;
+        museglimmer) echo "Muse Glimmer" ;;
         *)          echo "$1" ;;
     esac
 }

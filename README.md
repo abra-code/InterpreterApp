@@ -21,9 +21,9 @@ File > New Text Transform opens a window that rewrites text in the same language
 
 | Transform | Model |
 | --- | --- |
-| Humanize - make text read as written by a person | Humanizer (English and Chinese) or Gemma 4 (any language) |
+| Humanize - make text read as written by a person | Humanizer (English and Chinese), or Gemma 4 or Muse Glimmer (any language) |
 | Fix grammar, Make formal, Make casual, Make concise, Simplify | Gemma 4 |
-| Summarize - up to about 200 words, in the language of the text; a long document is summarized part by part | Gemma 4 |
+| Summarize - up to about 200 words, in the language of the text; a long document is summarized part by part | Gemma 4 or Muse Glimmer |
 
 After each run a check line names what to proofread: numbers that went missing or were added, a switch to another language, or a result far shorter than its source. Each transform checks what makes sense for it.
 

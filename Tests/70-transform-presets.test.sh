@@ -157,8 +157,8 @@ check "not the Gemma Terms of Use" "no" "$(contains "$info_md" "Gemma Terms of U
 section "Summarize runs on Gemma 4, in one pass up to the chunk budget, and checks only for numbers it added"
 sp="$PRESETS/70-summarize.json"
 check "it is a Gemma 4 preset" "gemma4it" "$(/usr/bin/plutil -extract family raw -o - "$sp")"
-check "it is the last transform in the picker" "70-summarize.json" \
-    "$(for f in "$PRESETS"/*.json; do /usr/bin/basename "$f"; done | /usr/bin/tail -1)"
+check "it is the last transform in the picker, with its Muse Glimmer variant" "70-summarize.json 75-summarize-glimmer.json" \
+    "$(for f in "$PRESETS"/*.json; do /usr/bin/basename "$f"; done | /usr/bin/tail -2 | /usr/bin/tr '\n' ' ' | /usr/bin/sed 's/ $//')"
 # A text up to the chunk budget is summarized in one pass: the budget, the instructions and the
 # longest answer must all fit in the server's context, or an ordinary article would be cut in two.
 budget="$(/usr/bin/plutil -extract job.budget_tokens raw -o - "$sp")"
@@ -227,8 +227,8 @@ check "and the same instructions as each part gets" \
     "$(/usr/bin/plutil -extract job.messages.0.content raw -o - "$sp")" \
     "$(/usr/bin/plutil -extract job.reduce.messages.0.content raw -o - "$sp")"
 check "reduce needs stitch output" "stitch" "$(/usr/bin/plutil -extract job.output raw -o - "$sp")"
-check "no other preset reduces" "70-summarize.json" \
-    "$(for f in "$PRESETS"/*.json; do /usr/bin/plutil -extract job.reduce json -o - "$f" >/dev/null 2>&1 && /usr/bin/basename "$f"; done)"
+check "no other preset reduces than Summarize's two variants" "70-summarize.json 75-summarize-glimmer.json" \
+    "$(for f in "$PRESETS"/*.json; do /usr/bin/plutil -extract job.reduce json -o - "$f" >/dev/null 2>&1 && /usr/bin/basename "$f"; done | /usr/bin/tr '\n' ' ' | /usr/bin/sed 's/ $//')"
 
 reset_document
 omctest_end

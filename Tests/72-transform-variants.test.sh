@@ -49,14 +49,37 @@ pick_preset() { # <1-based index>
     omc_run interp.transform.preset.changed
 }
 
+section "the Muse Glimmer variants are the Gemma 4 presets, reasoning kept low"
+# They are what the blind tests ran: the Gemma 4 preset with only the family, the notice and the
+# reasoning switch changed (Glimmer cannot turn reasoning off; "low" is its lowest level).
+# preset_body <file> -> the preset without those three, as an XML plist (keys in a fixed order).
+preset_body() {
+    _copy="$OMCTEST_WORK/body-$(/usr/bin/basename "$1")"
+    /bin/cp "$1" "$_copy"
+    for _key in family notice server.chat_template_kwargs; do /usr/bin/plutil -remove "$_key" "$_copy"; done
+    /usr/bin/plutil -convert xml1 -o - "$_copy"
+}
+for pair in "15-humanize-gemma 16-humanize-glimmer" "70-summarize 75-summarize-glimmer"; do
+    gemma="$PRESETS/${pair%% *}.json"
+    glimmer="$PRESETS/${pair##* }.json"
+    check "${pair##* }: everything else is the Gemma 4 preset's" "same" \
+        "$([ "$(preset_body "$gemma")" = "$(preset_body "$glimmer")" ] && echo same || echo different)"
+    check "  same id"                "$(/usr/bin/plutil -extract id raw -o - "$gemma")" "$(/usr/bin/plutil -extract id raw -o - "$glimmer")"
+    check "  family museglimmer"     "museglimmer" "$(/usr/bin/plutil -extract family raw -o - "$glimmer")"
+    check "  reasoning at its lowest" '{"reasoning_effort":"low"}' \
+        "$(/usr/bin/plutil -extract server.chat_template_kwargs raw -o - "$glimmer")"
+done
+check "the comparison can tell two presets apart" "different" \
+    "$([ "$(preset_body "$PRESETS/15-humanize-gemma.json")" = "$(preset_body "$PRESETS/70-summarize.json")" ] && echo same || echo different)"
+
 section "the two Humanize files are one transform"
 check "they share an id" "humanize humanize" \
     "$(/usr/bin/plutil -extract id raw -o - "$HUMANIZER_PRESET") $(/usr/bin/plutil -extract id raw -o - "$GEMMA_PRESET")"
 check "and a name" "Humanize Humanize" \
     "$(/usr/bin/plutil -extract name raw -o - "$HUMANIZER_PRESET") $(/usr/bin/plutil -extract name raw -o - "$GEMMA_PRESET")"
-check "its variants are both files, Humanizer first" "10-humanize.json 15-humanize-gemma.json" \
+check "its variants are the three files, Humanizer first" "10-humanize.json 15-humanize-gemma.json 16-humanize-glimmer.json" \
     "$(interp_tcall preset_variants "$GEMMA_PRESET" | /usr/bin/xargs -n1 /usr/bin/basename | /usr/bin/tr '\n' ' ' | /usr/bin/sed 's/ $//')"
-check "it runs on both families" "humanizer gemma4it" \
+check "it runs on all three families" "humanizer gemma4it museglimmer" \
     "$(interp_tcall preset_families "$GEMMA_PRESET" | /usr/bin/tr '\n' ' ' | /usr/bin/sed 's/ $//')"
 check "a transform with one file is its own only variant" "20-fix-grammar.json" \
     "$(interp_tcall preset_variants "$GRAMMAR_PRESET" | /usr/bin/xargs -n1 /usr/bin/basename)"

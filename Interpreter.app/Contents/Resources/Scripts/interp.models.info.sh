@@ -32,10 +32,12 @@ case "$fam" in
             credit="Created by $author ($(family_display_name "$fam"))."; build="GGUF build (runs on the bundled llama.cpp)" ;;
     gemma4it)
             credit="Created by Google (Gemma 4 12B instruct)."; build="GGUF build (runs on the bundled llama.cpp)" ;;
+    museglimmer)
+            credit="Created by Meta (Muse Glimmer 1.5 30B), with its DFlash drafter."; build="GGUF build by Unsloth (runs on the bundled llama.cpp)" ;;
     *)      credit="Created by Google (TranslateGemma, built on Gemma 3)."; build="MLX build" ;;
 esac
 case "$fam" in
-    hymt3|hymt|humanizer|gohumanize|gemma4it) license="**License:** distributed under the [Apache License, Version 2.0](https://www.apache.org/licenses/LICENSE-2.0)." ;;
+    hymt3|hymt|humanizer|gohumanize|gemma4it|museglimmer) license="**License:** distributed under the [Apache License, Version 2.0](https://www.apache.org/licenses/LICENSE-2.0)." ;;
     *)    license="**License:** provided under and subject to the [Gemma Terms of Use](https://ai.google.dev/gemma/terms). Use is also subject to the [Gemma Prohibited Use Policy](https://ai.google.dev/gemma/prohibited_use_policy)." ;;
 esac
 

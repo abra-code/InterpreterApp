@@ -739,6 +739,34 @@ check "the cards and their sizes"        "M-4bit:107 N-4bit:209 P-4bit:60 " "$pr
 check "  the same-repo drafter in one request" "1" \
     "$(/usr/bin/grep -c -x -F 'auth/Repo M-Q4.gguf dflash-M.gguf' "$OMCTEST_WORK/size.calls")"
 
+section "Muse Glimmer: its names, and the size each Mac is offered"
+check "its display name"          "Muse Glimmer" "$(interp_call family_display_name museglimmer)"
+check "  in the transform chooser" "Muse Glimmer" "$(interp_tcall transform_family_display_name museglimmer)"
+check "it has a blurb"            "yes" "$([ -n "$(interp_call family_blurb museglimmer)" ] && echo yes || echo no)"
+check "  with no character that would break the JSON" "0" \
+    "$(interp_call family_blurb museglimmer | /usr/bin/grep -c '["\\]')"
+# The catalog's three rows, priced as interp_fetch_catalog prices them: each file plus its drafter
+# (Hugging Face sizes, 2026-12-21). The cards per Mac are the curation's contract for the family.
+gcache="$(cache_dir)/glimmer-cards.tsv"
+/bin/mkdir -p "$(cache_dir)"
+{
+    printf 'museglimmer\tunsloth\tMuse-Glimmer-1.5-30B-5bit\t30\t5\t%s\n' $(( 19194299168 + 1883987232 ))
+    printf 'museglimmer\tunsloth\tMuse-Glimmer-1.5-30B-4bit\t30\t4\t%s\n' $(( 15686273120 + 1883987232 ))
+    printf 'museglimmer\tunsloth\tMuse-Glimmer-1.5-30B-3bit\t30\t3\t%s\n' $(( 14115152160 + 1883987232 ))
+} > "$gcache"
+glimmer_cards() { # <GB> -> "section:bits[:heavy]" per card
+    machine_ram_gb "$1"
+    interp_eval "INTERP_KIND=transform; interp_curate_models '$gcache'" \
+        | /usr/bin/awk -F'\t' '{ sub(/.*-/, "", $4); printf "%s:%s%s ", $1, $4, ($7 == 1 ? ":heavy" : "") }'
+}
+check "a 16 GB Mac is offered none"   "" "$(glimmer_cards 16)"
+check "a 24 GB Mac: 4-bit and 3-bit, both Heavy" "best:4bit:heavy recommended:3bit:heavy " "$(glimmer_cards 24)"
+check "a 32 GB Mac: all three"         "best:5bit:heavy recommended:4bit faster:3bit " "$(glimmer_cards 32)"
+check "a 48 GB Mac: the 5-bit"         "recommended:5bit " "$(glimmer_cards 48)"
+check "the catalog has those three rows, each with the drafter" "3" \
+    "$(/usr/bin/awk -F'\t' '$1 == "museglimmer" && $8 == "Muse-Glimmer-1.5-30B-GGUF/dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf"' \
+        "$OMC_APP_BUNDLE_PATH/Contents/Resources/models.transform.catalog.tsv" | /usr/bin/grep -c .)"
+
 section "the download worker fetches a model's drafter with it"
 # The real worker, with a fake Hugging Face (helpers/fake_hf_curl.sh) serving trees and files.
 HF="$OMCTEST_WORK/hf"
