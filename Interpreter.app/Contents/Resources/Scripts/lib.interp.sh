@@ -602,12 +602,23 @@ load_failed_for() {   # $1 = spool, $2 = broker key, $3 = model dir
     return 1
 }
 
-# Free space (bytes) on the volume that would hold a path. The path's nearest existing ancestor
-# is probed, so a not-yet-created target still reports its destination volume.
+# Free space (bytes) on the volume that would hold a path, as Finder counts it: including what
+# macOS frees on demand (local Time Machine snapshots, caches), which it does as a download writes.
+# df counts only blocks empty right now; on a Mac with many local snapshots it showed 38 GB where
+# Finder showed 205 GB, and refused downloads that fit. The figure comes from
+# volume_available_bytes.js (the reader Cadabra uses); df stays as the fallback for when it cannot
+# be read. The path's nearest existing ancestor is probed, so a not-yet-created target still
+# reports its destination volume.
+VOLUME_READER_JS="${INTERP_VOLUME_READER_JS:-$SCRIPTS_DIR/volume_available_bytes.js}"
 disk_free_bytes() {   # $1 = path
     local _p="$1"
     while [ -n "$_p" ] && [ ! -e "$_p" ]; do _p=$(/usr/bin/dirname "$_p"); [ "$_p" = "/" ] && break; done
-    /bin/df -k "$_p" 2>/dev/null | /usr/bin/awk 'NR==2 { print $4 * 1024; exit }'
+    local _bytes
+    _bytes="$(/usr/bin/osascript -l JavaScript "$VOLUME_READER_JS" "$_p" 2>/dev/null)"
+    case "$_bytes" in
+        ''|0|*[!0-9]*) /bin/df -k "$_p" 2>/dev/null | /usr/bin/awk 'NR==2 { print $4 * 1024; exit }' ;;
+        *)             /usr/bin/printf '%s\n' "$_bytes" ;;
+    esac
 }
 
 # --- shared translation helpers (used by both the text and document windows) -------------------

@@ -746,6 +746,28 @@ check "a named file missing gives a single 0" "0" \
 check "  and the sizes of named files, in order" "7 100" \
     "$(interp_eval 'hf_tree_fetch() { /bin/cp "'"$tree"'" "'"$tree"'.copy"; printf "%s" "'"$tree"'.copy"; }; hf_repo_file_sizes auth/Repo dflash-M.gguf M-Q4.gguf')"
 
+section "free disk space is counted as Finder counts it, with df as the fallback"
+# The reader is replaced by stand-ins (JavaScript for Automation files, run as the app runs the
+# real one), so the checks do not depend on this Mac's disk.
+reader_says() { # <value the stand-in prints> -> disk_free_bytes with that reader
+    printf 'function run(argv) { return "%s"; }\n' "$1" > "$OMCTEST_WORK/reader.js"
+    INTERP_VOLUME_READER_JS="$OMCTEST_WORK/reader.js" interp_call disk_free_bytes "$OMCTEST_WORK/not/yet/made"
+}
+df_free="$(/bin/df -k "$OMCTEST_WORK" | /usr/bin/awk 'NR==2 { print $4 * 1024; exit }')"
+# df's figure moves by a few KB between two calls (the test itself writes), so "is df's" means
+# within 100 MB of it.
+near_df() { # <bytes> -> yes | no
+    /usr/bin/awk -v a="$1" -v b="$df_free" 'BEGIN { d = a - b; if (d < 0) d = -d; print (a ~ /^[0-9]+$/ && d < 104857600) ? "yes" : "no" }'
+}
+check "Finder's figure is used"            "123456789" "$(reader_says 123456789)"
+check "no figure falls back to df"         "yes" "$(near_df "$(reader_says '')")"
+check "  and so does 0"                    "yes" "$(near_df "$(reader_says 0)")"
+check "  and anything not a number"        "yes" "$(near_df "$(reader_says 12a)")"
+real_free="$(interp_call disk_free_bytes "$OMCTEST_WORK")"
+check "the real reader gives a number"     "1" "$(printf '%s\n' "$real_free" | /usr/bin/grep -c -x '[0-9][0-9]*')"
+check "  no smaller than df's"             "yes" \
+    "$([ "$real_free" -ge $(( df_free - 104857600 )) ] 2>/dev/null && echo yes || echo no)"
+
 section "Muse Glimmer: its names, and the size each Mac is offered"
 check "its display name"          "Muse Glimmer" "$(interp_call family_display_name museglimmer)"
 check "  in the transform chooser" "Muse Glimmer" "$(interp_tcall transform_family_display_name museglimmer)"
