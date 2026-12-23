@@ -6,6 +6,15 @@ On-device translation and rewriting of text and documents for macOS. Interpreter
 
 The notarized app and its release notes are at https://github.com/abra-code/InterpreterApp/releases/latest
 
+**[See how Interpreter works - an interactive presentation](https://abracode.com/Projects/Interpreter/)**
+
+<a href="https://abracode.com/Projects/Interpreter/">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://abracode.com/Projects/Interpreter/images/poster-dark.png">
+    <img src="https://abracode.com/Projects/Interpreter/images/poster-light.png" alt="Interpreter at a glance">
+  </picture>
+</a>
+
 ## Translation
 
 Two modes:
@@ -136,4 +145,4 @@ mlx-agent is built against its committed `Package.resolved`, so what ships is wh
 
 - An Apple Silicon Mac (the app and its engines are arm64-only) running macOS 14.6 or later.
 - A downloaded translation model. On first run the app offers a chooser picked for the Mac's memory: the most accurate model that runs well on it, a fast one, and the other models that fit, from the Hy-MT3, TranslateGemma and MiLMMT-46 families. An 8 GB Mac gets the small models (MiLMMT-46 4B is its best pick, Hy-MT3 1.8B its fast one); 16 GB runs Hy-MT3 7B, 24 GB a 2-bit Hy-MT3 30B, 32 GB the 4-bit 30B, and 64 GB or more the 8-bit 30B.
-- For Text Transform, a Mac with more than 8 GB of memory and one of its models (12 billion parameters each), from Models > Download text transform models.
+- For Text Transform, a Mac with more than 8 GB of memory and one of its models (12 billion parameters each, except Muse Glimmer, which has 30 billion and needs more memory), from Models > Download text transform models.
